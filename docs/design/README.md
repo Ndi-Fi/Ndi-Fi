@@ -96,6 +96,8 @@ shadows on text.
 - State transitions (hover, focus, enabled→disabled): `120ms ease-out`.
 - Modal/sheet enter: `200ms ease-out`; exit `150ms ease-in`.
 - Loading shimmer: `1.2s` linear infinite, `--bg-surface` → `--bg-surface-raised`.
+- Under `prefers-reduced-motion: reduce`, remove shimmer and nonessential
+  transitions; skeletons remain static and progress is communicated in text.
 - Countdown/progress: animate width over the real remaining duration, never a
   fake spinner.
 
@@ -145,20 +147,108 @@ Every wireframe below ships a desktop and a mobile variant. Touch targets
 `≥ 44px`. No hover-dependent affordances on `< 1024px` — always pair hover
 states with a visible control.
 
-## Accessibility (applies to all four specs)
+## Accessibility (applies to all screens and shared components)
 
-- All color pairs meet WCAG AA at the sizes above (verified for
-  `--text-primary`/`--bg-base`, `--text-secondary`/`--bg-surface`, and the
-  semantic health colors against their surfaces).
-- Every interactive element is reachable and operable by keyboard; the visible
-  focus ring is `2px` `--accent` with `2px` offset.
-- Loading, success and error states are conveyed by text and icon, **not** by
-  color alone (e.g. a green checkmark with the word "Confirmed", a red ⚠ with
-  the error message).
-- Live regions (`aria-live="polite"`) on amounts, health factor, countdowns
-  and tx toasts so screen readers announce state changes.
-- Motion respects `prefers-reduced-motion`: shimmer and progress animations
-  become static, countdowns show the remaining number only.
+Target **WCAG 2.2 Level AA**. Treat these as design and implementation
+requirements; verify the actual rendered color pairs and interactions rather
+than assuming token names guarantee compliance.
+
+### Keyboard and focus
+
+- Every action, menu, tab, and form control works with a keyboard. Use native
+  controls where possible; preserve a logical tab order and never use positive
+  `tabindex`.
+- Show a persistent focus indicator on every interactive control: at least a
+  `2px` outline with `2px` offset, using a color that contrasts with adjacent
+  surfaces in both themes. Do not remove the browser outline without an
+  equivalent replacement. Check focus in forced-colors mode too.
+- On opening a dialog, move focus into it and keep Tab navigation inside until
+  it closes. Escape closes it unless the action is explicitly non-dismissible;
+  restore focus to the opener and prevent interaction with the background.
+- Do not communicate hover-only actions. Touch targets are at least `44 ×
+  44px` where practical, as specified under Responsiveness.
+
+### Screen readers and semantics
+
+- Use landmarks, a single descriptive page-level heading, correctly nested
+  headings, native buttons/links, and programmatically associated form labels.
+  Associate field errors and hints with their inputs; move focus to an error
+  summary after failed form submission when appropriate.
+- Use `aria-busy="true"` on the region being loaded, not the whole page, and
+  provide a concise textual loading status. Hide purely decorative skeleton
+  shapes from the accessibility tree.
+- Announce meaningful asynchronous changes, not every animation tick or poll.
+  Use a persistent `role="status"` / `aria-live="polite"` region for routine
+  updates and `role="alert"` / assertive announcements only for urgent errors.
+  Avoid duplicate announcements when the same message is already visible.
+- **Dialogs:** use `role="dialog"` (or `alertdialog` only for urgent,
+  interruptive decisions), `aria-modal="true"`, and an accessible name via
+  `aria-labelledby` or `aria-label`. Include visible title text and the focus
+  behavior above.
+- **Toasts:** routine success, pending, and informational messages use
+  `role="status"` with polite announcements; reserve `role="alert"` for
+  urgent failures. Do not move focus to a toast. Give any dismiss/action
+  controls accessible names and enough time to read; important transaction
+  outcomes must also remain available in the page.
+- `aria-live` is for changes that need announcing, not static content. Do not
+  put rapidly updating amounts, countdowns, or polling values in a live region
+  on every tick; announce a completed action or a meaningful state change.
+
+### Contrast, color, and motion
+
+- Normal text meets **4.5:1** contrast; large text (at least 24px regular or
+  18.66px bold) meets **3:1**. Meaningful icons, control boundaries, and focus
+  indicators meet **3:1** against adjacent colors. Check every theme and state,
+  including disabled, hover, error, and loading.
+- Never rely on color alone for meaning. Pair status colors with visible text
+  and/or a distinct icon or pattern (for example, “Confirmed” with a check,
+  not just a green indicator).
+- Respect `prefers-reduced-motion`: remove shimmer and nonessential movement;
+  keep state changes understandable without animation. Show countdown and
+  progress values in text even when a visual progress indicator is present.
+
+## Loading and skeleton states
+
+Use the smallest loading treatment that keeps context and geometry stable.
+Loading is distinct from empty, error, and unavailable states; replace it with
+the appropriate state once the request completes.
+
+| Pattern | Use when | Presentation |
+|---|---|---|
+| **Skeleton** | First load of a content region with a known layout and several values or rows. | Match the loaded content’s structure and dimensions; do not make placeholder shapes interactive. |
+| **Spinner** | A short, indeterminate action is underway, such as connecting a wallet or submitting a transaction. | Keep it beside the action’s label or in the action surface, and state what is happening in text. Never show a spinner by itself. |
+| **Inline status** | A small independent value is recalculating, or existing content is being refreshed. | Keep the surrounding content visible; show a concise “Updating…” / pending status near the affected value or control. |
+
+### Skeleton shapes
+
+Build placeholders from the same layout wrappers, spacing, and responsive
+breakpoints as their loaded components. Match line count and approximate
+content widths, reserve media dimensions, and keep the final content from
+changing card or page height when it arrives.
+
+| Component | Placeholder shape |
+|---|---|
+| Hero | Headline and supporting-copy lines, CTA-sized blocks, and a reserved illustration/stat panel. |
+| `<StatChip>` / stats strip | Label line, value line sized for the expected number, and secondary line; retain the final grid slots. |
+| Position / pool cards | Card title, label-value rows, and any chart or gauge area at its final aspect ratio. |
+| Action form | Title, asset/amount control, helper/preview lines, and button-sized block; preserve form height and do not imply placeholder controls can be used. |
+| Data table / asset list | Header and representative rows with the same column widths, row heights, and responsive stacking as real items. |
+| Wallet picker / connection state | Wallet-row blocks matching icon, name, and status columns; once a wallet is selected, use a labelled spinner for the connection action instead. |
+
+### Preventing layout shift
+
+- Reserve the final component dimensions and grid slots before data arrives.
+  Keep labels, headings, card padding, row heights, and chart aspect ratios
+  constant between loading and loaded states.
+- For a background refresh, retain the last successful data and show an inline
+  updating indicator instead of replacing the content with skeletons.
+- For initial loads, replace the skeleton in place; do not append results below
+  it or change the surrounding layout. Prefer tabular numerals or a stable
+  value area when figures change width.
+- Mark the affected region busy and expose a concise status to assistive
+  technology. Skeleton decoration itself is hidden from screen readers.
+- Shimmer uses the motion token above and becomes a static placeholder when
+  reduced motion is requested. Do not use flashing or high-contrast shimmer.
 
 ## How to use these specs to build
 
@@ -175,3 +265,19 @@ states with a visible control.
 Design draft for review. Open questions are flagged inline with **Q:**.
 Acceptance criteria for each issue are reproduced at the end of its spec with
 checkboxes.
+
+## Acceptance criteria — #151 and #144
+
+### #151 — Accessibility guidelines
+
+- [x] Keyboard, screen reader, focus, and WCAG AA contrast standards — §Accessibility.
+- [x] ARIA patterns for dialogs, toasts, busy regions, and live announcements — §Screen readers and semantics.
+- [x] Reduced-motion and color-not-only rules — §Contrast, color, and motion.
+- [x] Accessibility checklist added to the pull request template.
+
+### #144 — Loading and skeleton states
+
+- [x] Skeleton shapes defined for major screen and component types — §Skeleton shapes.
+- [x] Shimmer and reduced-motion behavior specified — §Motion and §Skeleton shapes.
+- [x] Spinner vs skeleton vs inline status usage defined — §Loading and skeleton states.
+- [x] Stable component geometry and in-place loading-to-content transitions specified — §Preventing layout shift.
