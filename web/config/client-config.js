@@ -2,18 +2,45 @@
  * @typedef {object} NetworkConfig
  * @property {number} chainId
  * @property {string} rpcUrl
+ * @property {string} explorerUrl
  * @property {Readonly<{ ndiPoint: string, ndiFiVault: string, ndiFiLending: string, ndiStaking: string }>} addresses
+ */
+
+/**
+ * @typedef {object} WagmiChainConfig
+ * @property {number} id
+ * @property {string} name
+ * @property {string} rpcUrl
+ * @property {Readonly<{ default: { http: string } }>} rpcUrls
+ * @property {Readonly<{ default: { name: string, url: string } }>} blockExplorers
+ * @property {Readonly<{ decimals: number, symbol: string }>} nativeCurrency
+ */
+
+/**
+ * @typedef {object} StellarNetworkConfig
+ * @property {string} network
+ * @property {string} sorobanRpcUrl
+ * @property {string} networkPassphrase
+ */
+
+/**
+ * @typedef {object} StellarConfig
+ * @property {{ public: StellarNetworkConfig, testnet: StellarNetworkConfig }} networks
+ * @property {Readonly<{ installUrl: string }>} freighter
  */
 
 /**
  * @typedef {object} ClientConfig
  * @property {{ mainnet: NetworkConfig, testnet: NetworkConfig }} networks
+ * @property {Readonly<{ chains: ReadonlyArray<WagmiChainConfig>, lastConnectorStorageKey: string, borrowHealthFactorBuffer: number }>} wallet
+ * @property {StellarConfig} stellar
  */
 
 const PUBLIC_ENV = Object.freeze({
   mainnet: Object.freeze({
     chainId: 'NEXT_PUBLIC_MAINNET_CHAIN_ID',
     rpcUrl: 'NEXT_PUBLIC_MAINNET_RPC_URL',
+    explorerUrl: 'NEXT_PUBLIC_MAINNET_EXPLORER_URL',
     addresses: Object.freeze({
       ndiPoint: 'NEXT_PUBLIC_MAINNET_NDI_POINT_ADDRESS',
       ndiFiVault: 'NEXT_PUBLIC_MAINNET_NDI_FI_VAULT_ADDRESS',
@@ -24,6 +51,7 @@ const PUBLIC_ENV = Object.freeze({
   testnet: Object.freeze({
     chainId: 'NEXT_PUBLIC_TESTNET_CHAIN_ID',
     rpcUrl: 'NEXT_PUBLIC_TESTNET_RPC_URL',
+    explorerUrl: 'NEXT_PUBLIC_TESTNET_EXPLORER_URL',
     addresses: Object.freeze({
       ndiPoint: 'NEXT_PUBLIC_TESTNET_NDI_POINT_ADDRESS',
       ndiFiVault: 'NEXT_PUBLIC_TESTNET_NDI_FI_VAULT_ADDRESS',
@@ -32,6 +60,51 @@ const PUBLIC_ENV = Object.freeze({
     }),
   }),
 });
+
+const WALLET_CHAIN_METADATA = Object.freeze({
+  mainnet: Object.freeze({
+    name: 'NdiFi Mainnet',
+    explorerName: 'NdiFi Explorer',
+    nativeCurrency: Object.freeze({ decimals: 18, symbol: 'ETH' }),
+  }),
+  testnet: Object.freeze({
+    name: 'NdiFi Testnet',
+    explorerName: 'NdiFi Testnet Explorer',
+    nativeCurrency: Object.freeze({ decimals: 18, symbol: 'ETH' }),
+  }),
+});
+
+const STELLAR_ENV = Object.freeze({
+  public: Object.freeze({
+    network: 'NEXT_PUBLIC_STELLAR_PUBLIC_NETWORK',
+    sorobanRpcUrl: 'NEXT_PUBLIC_STELLAR_PUBLIC_SOROBAN_RPC_URL',
+    networkPassphrase: 'NEXT_PUBLIC_STELLAR_PUBLIC_NETWORK_PASSPHRASE',
+  }),
+  testnet: Object.freeze({
+    network: 'NEXT_PUBLIC_STELLAR_TESTNET_NETWORK',
+    sorobanRpcUrl: 'NEXT_PUBLIC_STELLAR_TESTNET_SOROBAN_RPC_URL',
+    networkPassphrase: 'NEXT_PUBLIC_STELLAR_TESTNET_NETWORK_PASSPHRASE',
+  }),
+});
+
+const STELLAR_DEFAULTS = Object.freeze({
+  public: Object.freeze({
+    network: 'PUBLIC',
+    sorobanRpcUrl: 'https://soroban-rpc.stellar.org',
+    networkPassphrase: 'Public Global Stellar Network ; September 2015',
+  }),
+  testnet: Object.freeze({
+    network: 'TESTNET',
+    sorobanRpcUrl: 'https://soroban-testnet.stellar.org',
+    networkPassphrase: 'Test SDF Network ; September 2015',
+  }),
+});
+
+const FREIGHTER_INSTALL_URL = 'https://www.freighter.app/';
+
+const LAST_CONNECTOR_STORAGE_KEY = 'ndifi.wallet.lastConnector';
+
+const BORROW_HEALTH_FACTOR_BUFFER = 1.5;
 
 function requiredValue(env, key) {
   const value = env[key]?.trim();
@@ -72,6 +145,59 @@ function parseAddress(env, key) {
   return value;
 }
 
+function parseOptionalUrl(env, key, fallback) {
+  const raw = env[key]?.trim();
+  if (!raw) return fallback;
+  let url;
+  try {
+    url = new URL(raw);
+  } catch {
+    throw new Error(`${key} must be a valid URL`);
+  }
+  if (url.protocol !== 'https:' && url.protocol !== 'http:') {
+    throw new Error(`${key} must use HTTPS`);
+  }
+  if (url.protocol === 'http:' && !['localhost', '127.0.0.1', '[::1]'].includes(url.hostname)) {
+    throw new Error(`${key} must use HTTPS outside localhost`);
+  }
+  return url.href.replace(/\/$/, '');
+}
+
+function parseOptionalString(env, key, fallback) {
+  const raw = env[key]?.trim();
+  return raw || fallback;
+}
+
+function buildWagmiChain(name, network) {
+  const metadata = WALLET_CHAIN_METADATA[name];
+  return Object.freeze({
+    id: network.chainId,
+    name: metadata.name,
+    rpcUrl: network.rpcUrl,
+    rpcUrls: Object.freeze({ default: Object.freeze({ http: network.rpcUrl }) }),
+    blockExplorers: Object.freeze({
+      default: Object.freeze({ name: metadata.explorerName, url: network.explorerUrl }),
+    }),
+    nativeCurrency: metadata.nativeCurrency,
+  });
+}
+
+function buildStellarConfig(env) {
+  const networks = {};
+  for (const [name, keys] of Object.entries(STELLAR_ENV)) {
+    const defaults = STELLAR_DEFAULTS[name];
+    networks[name] = Object.freeze({
+      network: parseOptionalString(env, keys.network, defaults.network),
+      sorobanRpcUrl: parseOptionalUrl(env, keys.sorobanRpcUrl, defaults.sorobanRpcUrl),
+      networkPassphrase: parseOptionalString(env, keys.networkPassphrase, defaults.networkPassphrase),
+    });
+  }
+  return Object.freeze({
+    networks: Object.freeze(networks),
+    freighter: Object.freeze({ installUrl: FREIGHTER_INSTALL_URL }),
+  });
+}
+
 /**
  * Load and validate the public frontend configuration.
  *
@@ -96,14 +222,31 @@ export function loadClientConfig(env) {
       Object.entries(keys.addresses).map(([contract, envKey]) => [contract, parseAddress(env, envKey)]),
     );
 
+    const rpcUrl = parseRpcUrl(env, keys.rpcUrl);
+    const explorerUrl = parseOptionalUrl(env, keys.explorerUrl, rpcUrl);
+
     networks[name] = Object.freeze({
       chainId,
-      rpcUrl: parseRpcUrl(env, keys.rpcUrl),
+      rpcUrl,
+      explorerUrl,
       addresses: Object.freeze(addresses),
     });
   }
 
-  return Object.freeze({ networks: Object.freeze(networks) });
+  const frozenNetworks = Object.freeze(networks);
+  const chains = Object.freeze(
+    Object.entries(frozenNetworks).map(([name, network]) => buildWagmiChain(name, network)),
+  );
+
+  return Object.freeze({
+    networks: frozenNetworks,
+    wallet: Object.freeze({
+      chains,
+      lastConnectorStorageKey: LAST_CONNECTOR_STORAGE_KEY,
+      borrowHealthFactorBuffer: BORROW_HEALTH_FACTOR_BUFFER,
+    }),
+    stellar: buildStellarConfig(env),
+  });
 }
 
 /**
@@ -116,15 +259,23 @@ export function readPublicEnvironment() {
   return {
     NEXT_PUBLIC_MAINNET_CHAIN_ID: process.env.NEXT_PUBLIC_MAINNET_CHAIN_ID,
     NEXT_PUBLIC_MAINNET_RPC_URL: process.env.NEXT_PUBLIC_MAINNET_RPC_URL,
+    NEXT_PUBLIC_MAINNET_EXPLORER_URL: process.env.NEXT_PUBLIC_MAINNET_EXPLORER_URL,
     NEXT_PUBLIC_MAINNET_NDI_POINT_ADDRESS: process.env.NEXT_PUBLIC_MAINNET_NDI_POINT_ADDRESS,
     NEXT_PUBLIC_MAINNET_NDI_FI_VAULT_ADDRESS: process.env.NEXT_PUBLIC_MAINNET_NDI_FI_VAULT_ADDRESS,
     NEXT_PUBLIC_MAINNET_NDI_FI_LENDING_ADDRESS: process.env.NEXT_PUBLIC_MAINNET_NDI_FI_LENDING_ADDRESS,
     NEXT_PUBLIC_MAINNET_NDI_STAKING_ADDRESS: process.env.NEXT_PUBLIC_MAINNET_NDI_STAKING_ADDRESS,
     NEXT_PUBLIC_TESTNET_CHAIN_ID: process.env.NEXT_PUBLIC_TESTNET_CHAIN_ID,
     NEXT_PUBLIC_TESTNET_RPC_URL: process.env.NEXT_PUBLIC_TESTNET_RPC_URL,
+    NEXT_PUBLIC_TESTNET_EXPLORER_URL: process.env.NEXT_PUBLIC_TESTNET_EXPLORER_URL,
     NEXT_PUBLIC_TESTNET_NDI_POINT_ADDRESS: process.env.NEXT_PUBLIC_TESTNET_NDI_POINT_ADDRESS,
     NEXT_PUBLIC_TESTNET_NDI_FI_VAULT_ADDRESS: process.env.NEXT_PUBLIC_TESTNET_NDI_FI_VAULT_ADDRESS,
     NEXT_PUBLIC_TESTNET_NDI_FI_LENDING_ADDRESS: process.env.NEXT_PUBLIC_TESTNET_NDI_FI_LENDING_ADDRESS,
     NEXT_PUBLIC_TESTNET_NDI_STAKING_ADDRESS: process.env.NEXT_PUBLIC_TESTNET_NDI_STAKING_ADDRESS,
+    NEXT_PUBLIC_STELLAR_PUBLIC_NETWORK: process.env.NEXT_PUBLIC_STELLAR_PUBLIC_NETWORK,
+    NEXT_PUBLIC_STELLAR_PUBLIC_SOROBAN_RPC_URL: process.env.NEXT_PUBLIC_STELLAR_PUBLIC_SOROBAN_RPC_URL,
+    NEXT_PUBLIC_STELLAR_PUBLIC_NETWORK_PASSPHRASE: process.env.NEXT_PUBLIC_STELLAR_PUBLIC_NETWORK_PASSPHRASE,
+    NEXT_PUBLIC_STELLAR_TESTNET_NETWORK: process.env.NEXT_PUBLIC_STELLAR_TESTNET_NETWORK,
+    NEXT_PUBLIC_STELLAR_TESTNET_SOROBAN_RPC_URL: process.env.NEXT_PUBLIC_STELLAR_TESTNET_SOROBAN_RPC_URL,
+    NEXT_PUBLIC_STELLAR_TESTNET_NETWORK_PASSPHRASE: process.env.NEXT_PUBLIC_STELLAR_TESTNET_NETWORK_PASSPHRASE,
   };
 }

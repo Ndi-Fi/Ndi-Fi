@@ -116,6 +116,17 @@
         gap: var(--ndi-space-4);
         grid-template-columns: repeat(auto-fit, minmax(16rem, 1fr));
       }
+      .wallet-bar {
+        display: flex;
+        align-items: center;
+        gap: var(--ndi-space-3);
+        flex-wrap: wrap;
+      }
+      .wallet-status {
+        font-family: var(--ndi-font-mono);
+        font-size: var(--ndi-text-xs);
+        color: var(--ndi-color-muted);
+      }
       @media (prefers-color-scheme: dark) {
         /* tokens.css already handles colours; this keeps the page tidy. */
       }
@@ -131,6 +142,12 @@
           <option value="light">Light</option>
           <option value="dark">Dark</option>
         </select>
+      </div>
+      <div class="wallet-bar" style="margin-top: 1rem">
+        <div id="rainbowkit-connect"></div>
+        <span class="wallet-status" id="eth-wallet-status">Ethereum wallet: disconnected</span>
+        <ndi-button variant="secondary" id="freighter-connect">Connect Freighter</ndi-button>
+        <span class="wallet-status" id="stellar-wallet-status">Stellar wallet: disconnected</span>
       </div>
     </header>
 
@@ -232,6 +249,18 @@
       </section>
 
       <section class="card">
+        <h2>Lending</h2>
+        <p>Deposit an asset to receive vault shares, or withdraw by redeeming shares.</p>
+        <ndi-lending-screen id="lending-screen"></ndi-lending-screen>
+      </section>
+
+      <section class="card">
+        <h2>Borrow</h2>
+        <p>Post collateral and borrow the lending token against it.</p>
+        <ndi-borrow-screen id="borrow-screen"></ndi-borrow-screen>
+      </section>
+
+      <section class="card">
         <h2>Optimistic UI</h2>
         <p>
           A state module, not a visual one — try the buttons below to see a submitted transaction
@@ -263,8 +292,128 @@
     <script type="module" src="./components/footer/ndi-footer.js"></script>
     <script type="module" src="./components/button/ndi-button.js"></script>
     <script type="module" src="./components/notice-banner/ndi-notice-banner.js"></script>
+    <script type="module" src="./components/modal/ndi-modal.js"></script>
+    <script type="module" src="./components/lending/ndi-lending-screen.js"></script>
+    <script type="module" src="./components/borrow/ndi-borrow-screen.js"></script>
+    <script type="module" src="./components/wallet/ndi-freighter-connect.js"></script>
     <script type="module">
       import { OptimisticStore } from './components/optimistic/optimistic-store.js';
+      import { WagmiProvider, createConfig, http, useAccount, useChainId, useSwitchChain } from 'wagmi';
+      import { mainnet, sepolia } from 'wagmi/chains';
+      import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+      import { RainbowKitProvider, ConnectButton, getDefaultConfig, darkTheme, lightTheme } from '@rainbow-me/rainbowkit';
+      import '@rainbow-me/rainbowkit/styles.css';
+      import { createElement } from 'react';
+      import { createRoot } from 'react-dom/client';
+      import { useFreighter } from './components/wallet/use-freighter.js';
+
+      // ---- Wallet providers (wagmi + RainbowKit) ------------------------
+      const wagmiConfig = getDefaultConfig({
+        appName: 'Ndi-Fi',
+        projectId: 'ndi-fi-preview',
+        chains: [mainnet, sepolia],
+        transports: {
+          [mainnet.id]: http(),
+          [sepolia.id]: http(),
+        },
+        ssr: false,
+      });
+      const queryClient = new QueryClient();
+
+      const SUPPORTED_CHAIN_IDS = [mainnet.id, sepolia.id];
+
+      function ChainGuard() {
+        const { isConnected } = useAccount();
+        const chainId = useChainId();
+        const { switchChain, isPending } = useSwitchChain();
+        const unsupported = isConnected && !SUPPORTED_CHAIN_IDS.includes(chainId);
+        if (!unsupported) return null;
+        return createElement(
+          'ndi-notice-banner',
+          { id: 'unsupported-network' },
+          createElement(
+            'div',
+            { slot: 'body' },
+            'Your wallet is connected to an unsupported network. ',
+            createElement(
+              'ndi-button',
+              {
+                variant: 'primary',
+                size: 'sm',
+                loading: isPending ? '' : undefined,
+                onClick: () => switchChain({ chainId: mainnet.id }),
+              },
+              'Switch to Ethereum'
+            )
+          )
+        );
+      }
+
+      function WalletStatus() {
+        const { address, isConnected, connector } = useAccount();
+        const chainId = useChainId();
+        const statusEl = document.getElementById('eth-wallet-status');
+        if (statusEl) {
+          statusEl.textContent = isConnected
+            ? `Ethereum wallet: ${address} · chain ${chainId} · ${connector?.name ?? 'unknown'}`
+            : 'Ethereum wallet: disconnected';
+        }
+        return null;
+      }
+
+      function WalletApp() {
+        const prefersDark =
+          typeof window !== 'undefined' &&
+          window.matchMedia?.('(prefers-color-scheme: dark)').matches;
+        return createElement(
+          WagmiProvider,
+          { config: wagmiConfig },
+          createElement(
+            QueryClientProvider,
+            { client: queryClient },
+            createElement(
+              RainbowKitProvider,
+              { theme: prefersDark ? darkTheme() : lightTheme(), initialChain: sepolia },
+              createElement(ConnectButton),
+              createElement(ChainGuard),
+              createElement(WalletStatus)
+            )
+          )
+        );
+      }
+
+      const rainbowMount = document.getElementById('rainbowkit-connect');
+      if (rainbowMount) {
+        createRoot(rainbowMount).render(createElement(WalletApp));
+      }
+
+      // ---- Stellar Freighter connection ---------------------------------
+      const stellarStatusEl = document.getElementById('stellar-wallet-status');
+      const freighterBtn = document.getElementById('freighter-connect');
+      const freighter = useFreighter();
+      const renderFreighter = () => {
+        if (!stellarStatusEl) return;
+        if (!freighter.isInstalled) {
+          stellarStatusEl.textContent = 'Stellar wallet: Freighter not installed';
+          return;
+        }
+        stellarStatusEl.textContent = freighter.isConnected
+          ? `Stellar wallet: ${freighter.address} · ${freighter.network}`
+          : 'Stellar wallet: disconnected';
+      };
+      freighter.subscribe(renderFreighter);
+      renderFreighter();
+      freighterBtn?.addEventListener('click', async () => {
+        if (!freighter.isInstalled) {
+          window.open('https://www.freighter.app/', '_blank', 'noopener');
+          return;
+        }
+        if (freighter.isConnected) {
+          await freighter.disconnect();
+        } else {
+          await freighter.connect();
+        }
+      });
 
       // ---- Theme toggle -------------------------------------------------
       const select = document.getElementById('theme');

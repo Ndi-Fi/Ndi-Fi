@@ -59,6 +59,27 @@ const en = {
       title: 'Not enough collateral',
       message: 'Deposit more collateral, or borrow a smaller amount.',
     },
+    'health-factor-too-low': {
+      title: 'Health factor too low',
+      message: 'This loan would leave your position too close to liquidation. Borrow less or add more collateral.',
+    },
+    'utilization-too-high': {
+      title: 'Vault is fully utilized',
+      message: 'Most of the vault’s funds are already borrowed. Try a smaller amount or come back later.',
+    },
+    'freighter-not-installed': {
+      title: 'Freighter not installed',
+      message: 'Stellar actions need the Freighter wallet extension. Install it, then refresh and connect.',
+      action: 'Install Freighter',
+    },
+    'freighter-rejected': {
+      title: 'Freighter request cancelled',
+      message: 'You cancelled the connection request in Freighter. Nothing was shared — try again when ready.',
+    },
+    'stellar-network-mismatch': {
+      title: 'Wrong Stellar network',
+      message: 'Freighter is set to a different Stellar network. Switch it to {network} and reconnect.',
+    },
     'collateral-locked': {
       title: 'Collateral is locked',
       message: 'Part of your collateral secures an active loan. Repay the loan or withdraw a smaller amount.',
@@ -229,6 +250,27 @@ const es = {
       title: 'Colateral insuficiente',
       message: 'Deposita más colateral o pide prestado un importe menor.',
     },
+    'health-factor-too-low': {
+      title: 'Factor de salud demasiado bajo',
+      message: 'Este préstamo dejaría tu posición demasiado cerca de la liquidación. Pide menos o añade más colateral.',
+    },
+    'utilization-too-high': {
+      title: 'La bóveda está al límite',
+      message: 'La mayor parte de los fondos de la bóveda ya está prestada. Prueba con un importe menor o vuelve más tarde.',
+    },
+    'freighter-not-installed': {
+      title: 'Freighter no está instalado',
+      message: 'Las acciones en Stellar necesitan la extensión de billetera Freighter. Instálala, actualiza la página y conéctate.',
+      action: 'Instalar Freighter',
+    },
+    'freighter-rejected': {
+      title: 'Solicitud de Freighter cancelada',
+      message: 'Cancelaste la solicitud de conexión en Freighter. No se compartió nada; inténtalo de nuevo cuando quieras.',
+    },
+    'stellar-network-mismatch': {
+      title: 'Red Stellar incorrecta',
+      message: 'Freighter está configurado en otra red Stellar. Cámbialo a {network} y vuelve a conectarte.',
+    },
     'collateral-locked': {
       title: 'Colateral bloqueado',
       message: 'Parte de tu colateral respalda un préstamo activo. Paga el préstamo o retira un importe menor.',
@@ -398,6 +440,27 @@ const fr = {
     'insufficient-collateral': {
       title: 'Garantie insuffisante',
       message: 'Déposez plus de garantie ou empruntez un montant plus faible.',
+    },
+    'health-factor-too-low': {
+      title: 'Facteur de santé trop faible',
+      message: 'Ce prêt rapprocherait trop votre position de la liquidation. Empruntez moins ou ajoutez de la garantie.',
+    },
+    'utilization-too-high': {
+      title: 'Coffre saturé',
+      message: 'La majeure partie des fonds du coffre est déjà empruntée. Essayez un montant plus petit ou revenez plus tard.',
+    },
+    'freighter-not-installed': {
+      title: 'Freighter non installé',
+      message: 'Les actions Stellar nécessitent l’extension de portefeuille Freighter. Installez-la, actualisez la page puis connectez-vous.',
+      action: 'Installer Freighter',
+    },
+    'freighter-rejected': {
+      title: 'Demande Freighter annulée',
+      message: 'Vous avez annulé la demande de connexion dans Freighter. Rien n’a été partagé ; réessayez quand vous voulez.',
+    },
+    'stellar-network-mismatch': {
+      title: 'Mauvais réseau Stellar',
+      message: 'Freighter est réglé sur un autre réseau Stellar. Passez-le sur {network} et reconnectez-vous.',
     },
     'collateral-locked': {
       title: 'Garantie bloquée',
