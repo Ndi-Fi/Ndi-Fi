@@ -1,0 +1,42 @@
+/* <ndi-wallet-button> (light DOM). */
+
+ndi-wallet-button {
+  display: inline-grid;
+  gap: var(--ndi-space-1, 0.25rem);
+  font-family: var(--ndi-font-sans, system-ui, sans-serif);
+}
+
+.ndi-wallet-button {
+  min-height: 2.5rem;
+  padding: 0 var(--ndi-space-4, 1rem);
+  border: 1px solid transparent;
+  border-radius: var(--ndi-radius-full, 999px);
+  background: var(--ndi-color-primary, #3457d5);
+  color: var(--ndi-color-primary-contrast, #fff);
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+ndi-wallet-button[connected] .ndi-wallet-button {
+  border-color: var(--ndi-color-border, #ccc);
+  background: var(--ndi-color-surface, #fff);
+  color: var(--ndi-color-foreground, #111);
+  font-family: var(--ndi-font-mono, ui-monospace, monospace);
+}
+
+.ndi-wallet-button:disabled {
+  opacity: 0.7;
+  cursor: progress;
+}
+
+.ndi-wallet-button:focus-visible {
+  outline: 3px solid var(--ndi-color-focus-ring, #3457d5);
+  outline-offset: 2px;
+}
+
+.ndi-wallet-button__error {
+  margin: 0;
+  color: var(--ndi-color-danger, #c62828);
+  font-size: 0.875rem;
+}

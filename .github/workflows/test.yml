@@ -23,11 +23,45 @@ jobs:
       - name: Set up Node.js
         uses: actions/setup-node@v4
         with:
-          node-version: 20
+          node-version: 22
+          cache: npm
+          cache-dependency-path: web/package-lock.json
 
-      - name: Run web tests
+      - name: Run web unit tests (node --test)
         working-directory: web
         run: npm test
+
+      - name: Install web dev dependencies
+        working-directory: web
+        run: npm ci
+
+      # Vitest + jsdom + Testing Library: component flows (wallet button,
+      # deposit/borrow forms, error boundary) and the Storybook smoke check.
+      - name: Run component tests with coverage
+        working-directory: web
+        run: npm run test:coverage
+
+      - name: Coverage summary
+        if: always()
+        working-directory: web
+        run: |
+          if [ -f coverage/coverage-summary.json ]; then
+            node -e '
+              const t = require("./coverage/coverage-summary.json").total;
+              const row = (k) => `| ${k} | ${t[k].covered}/${t[k].total} | ${t[k].pct}% |`;
+              console.log(["### Web component coverage", "", "| Metric | Covered | % |", "|---|---|---|",
+                ...["lines", "statements", "functions", "branches"].map(row)].join("\n"));
+            ' >> "$GITHUB_STEP_SUMMARY"
+          fi
+
+      - name: Upload coverage report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: web-coverage-${{ github.sha }}
+          path: web/coverage/
+          if-no-files-found: ignore
+          retention-days: ${{ env.ARTIFACT_RETENTION_DAYS }}
 
   check:
     # Pinned toolchain (FOUNDRY_VERSION in Dockerfile.foundry). This is the only
