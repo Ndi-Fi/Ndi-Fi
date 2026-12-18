@@ -50,6 +50,49 @@ export function createContractRegistry(config) {
     return address;
   }
 
+  function getStellarNetworkConfig(networkKey) {
+    const stellarNetworks = config.stellarNetworks;
+    if (!stellarNetworks || typeof stellarNetworks !== 'object') {
+      throw new Error('No Stellar networks are configured.');
+    }
+    const network = stellarNetworks[networkKey];
+    if (!network) {
+      throw new Error(
+        `Unknown Stellar network "${networkKey}". Configured networks: ${Object.keys(stellarNetworks).join(', ')}.`,
+      );
+    }
+    return network;
+  }
+
+  function getStellarContractId(networkKey, contractName) {
+    const network = getStellarNetworkConfig(networkKey);
+    const contractId = network.contracts?.[contractName];
+    if (!contractId) {
+      throw new Error(
+        `Unknown Stellar contract "${contractName}" for network "${networkKey}".`,
+      );
+    }
+    return contractId;
+  }
+
+  function getStakingContractId(networkKey = 'mainnet') {
+    return getStellarContractId(networkKey, 'ndi_staking');
+  }
+
+  function getPositionManagerAddress(chainId) {
+    const network = getNetworkConfig(chainId);
+    const address =
+      network.addresses?.nonfungiblePositionManager ??
+      network.addresses?.uniswapV3PositionManager ??
+      network.positionManager;
+    if (!address) {
+      throw new Error(
+        `No Uniswap V3 position manager configured for chain ID ${network.chainId}.`,
+      );
+    }
+    return address;
+  }
+
   async function getConnectedChainAddresses(provider) {
     if (!provider || typeof provider.request !== 'function') {
       throw new TypeError('A wallet provider with an EIP-1193 request method is required');
@@ -68,6 +111,10 @@ export function createContractRegistry(config) {
     getNetworkConfig,
     getContractAddress,
     getConnectedChainAddresses,
+    getStellarNetworkConfig,
+    getStellarContractId,
+    getStakingContractId,
+    getPositionManagerAddress,
   });
 }
 

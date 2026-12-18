@@ -2,12 +2,20 @@
  * @typedef {object} NetworkConfig
  * @property {number} chainId
  * @property {string} rpcUrl
- * @property {Readonly<{ ndiPoint: string, ndiFiVault: string, ndiFiLending: string, ndiStaking: string }>} addresses
+ * @property {Readonly<{ ndiPoint: string, ndiFiVault: string, ndiFiLending: string, ndiStaking: string, uniswapV3PositionManager: string }>} addresses
+ */
+
+/**
+ * @typedef {object} StellarNetworkConfig
+ * @property {string} networkPassphrase
+ * @property {string} rpcUrl
+ * @property {Readonly<{ ndiStaking: string }>} contracts
  */
 
 /**
  * @typedef {object} ClientConfig
  * @property {{ mainnet: NetworkConfig, testnet: NetworkConfig }} networks
+ * @property {{ testnet: StellarNetworkConfig, mainnet: StellarNetworkConfig }} stellar
  */
 
 const PUBLIC_ENV = Object.freeze({
@@ -19,6 +27,7 @@ const PUBLIC_ENV = Object.freeze({
       ndiFiVault: 'NEXT_PUBLIC_MAINNET_NDI_FI_VAULT_ADDRESS',
       ndiFiLending: 'NEXT_PUBLIC_MAINNET_NDI_FI_LENDING_ADDRESS',
       ndiStaking: 'NEXT_PUBLIC_MAINNET_NDI_STAKING_ADDRESS',
+      uniswapV3PositionManager: 'NEXT_PUBLIC_MAINNET_UNISWAP_V3_POSITION_MANAGER_ADDRESS',
     }),
   }),
   testnet: Object.freeze({
@@ -29,6 +38,24 @@ const PUBLIC_ENV = Object.freeze({
       ndiFiVault: 'NEXT_PUBLIC_TESTNET_NDI_FI_VAULT_ADDRESS',
       ndiFiLending: 'NEXT_PUBLIC_TESTNET_NDI_FI_LENDING_ADDRESS',
       ndiStaking: 'NEXT_PUBLIC_TESTNET_NDI_STAKING_ADDRESS',
+      uniswapV3PositionManager: 'NEXT_PUBLIC_TESTNET_UNISWAP_V3_POSITION_MANAGER_ADDRESS',
+    }),
+  }),
+});
+
+const PUBLIC_STELLAR_ENV = Object.freeze({
+  testnet: Object.freeze({
+    networkPassphrase: 'NEXT_PUBLIC_STELLAR_TESTNET_NETWORK_PASSPHRASE',
+    rpcUrl: 'NEXT_PUBLIC_STELLAR_TESTNET_RPC_URL',
+    contracts: Object.freeze({
+      ndiStaking: 'NEXT_PUBLIC_STELLAR_TESTNET_NDI_STAKING_CONTRACT_ID',
+    }),
+  }),
+  mainnet: Object.freeze({
+    networkPassphrase: 'NEXT_PUBLIC_STELLAR_MAINNET_NETWORK_PASSPHRASE',
+    rpcUrl: 'NEXT_PUBLIC_STELLAR_MAINNET_RPC_URL',
+    contracts: Object.freeze({
+      ndiStaking: 'NEXT_PUBLIC_STELLAR_MAINNET_NDI_STAKING_CONTRACT_ID',
     }),
   }),
 });
@@ -72,6 +99,22 @@ function parseAddress(env, key) {
   return value;
 }
 
+function parseNetworkPassphrase(env, key) {
+  const value = requiredValue(env, key);
+  if (value.length < 8) {
+    throw new Error(`${key} must be a valid Stellar network passphrase`);
+  }
+  return value;
+}
+
+function parseContractId(env, key) {
+  const value = requiredValue(env, key);
+  if (!/^C[A-Z2-7]{55}$/.test(value)) {
+    throw new Error(`${key} must be a valid Soroban contract ID`);
+  }
+  return value;
+}
+
 /**
  * Load and validate the public frontend configuration.
  *
@@ -103,7 +146,23 @@ export function loadClientConfig(env) {
     });
   }
 
-  return Object.freeze({ networks: Object.freeze(networks) });
+  const stellar = {};
+  for (const [name, keys] of Object.entries(PUBLIC_STELLAR_ENV)) {
+    const contracts = Object.fromEntries(
+      Object.entries(keys.contracts).map(([contract, envKey]) => [contract, parseContractId(env, envKey)]),
+    );
+
+    stellar[name] = Object.freeze({
+      networkPassphrase: parseNetworkPassphrase(env, keys.networkPassphrase),
+      rpcUrl: parseRpcUrl(env, keys.rpcUrl),
+      contracts: Object.freeze(contracts),
+    });
+  }
+
+  return Object.freeze({
+    networks: Object.freeze(networks),
+    stellar: Object.freeze(stellar),
+  });
 }
 
 /**
@@ -120,11 +179,23 @@ export function readPublicEnvironment() {
     NEXT_PUBLIC_MAINNET_NDI_FI_VAULT_ADDRESS: process.env.NEXT_PUBLIC_MAINNET_NDI_FI_VAULT_ADDRESS,
     NEXT_PUBLIC_MAINNET_NDI_FI_LENDING_ADDRESS: process.env.NEXT_PUBLIC_MAINNET_NDI_FI_LENDING_ADDRESS,
     NEXT_PUBLIC_MAINNET_NDI_STAKING_ADDRESS: process.env.NEXT_PUBLIC_MAINNET_NDI_STAKING_ADDRESS,
+    NEXT_PUBLIC_MAINNET_UNISWAP_V3_POSITION_MANAGER_ADDRESS:
+      process.env.NEXT_PUBLIC_MAINNET_UNISWAP_V3_POSITION_MANAGER_ADDRESS,
     NEXT_PUBLIC_TESTNET_CHAIN_ID: process.env.NEXT_PUBLIC_TESTNET_CHAIN_ID,
     NEXT_PUBLIC_TESTNET_RPC_URL: process.env.NEXT_PUBLIC_TESTNET_RPC_URL,
     NEXT_PUBLIC_TESTNET_NDI_POINT_ADDRESS: process.env.NEXT_PUBLIC_TESTNET_NDI_POINT_ADDRESS,
     NEXT_PUBLIC_TESTNET_NDI_FI_VAULT_ADDRESS: process.env.NEXT_PUBLIC_TESTNET_NDI_FI_VAULT_ADDRESS,
     NEXT_PUBLIC_TESTNET_NDI_FI_LENDING_ADDRESS: process.env.NEXT_PUBLIC_TESTNET_NDI_FI_LENDING_ADDRESS,
     NEXT_PUBLIC_TESTNET_NDI_STAKING_ADDRESS: process.env.NEXT_PUBLIC_TESTNET_NDI_STAKING_ADDRESS,
+    NEXT_PUBLIC_TESTNET_UNISWAP_V3_POSITION_MANAGER_ADDRESS:
+      process.env.NEXT_PUBLIC_TESTNET_UNISWAP_V3_POSITION_MANAGER_ADDRESS,
+    NEXT_PUBLIC_STELLAR_TESTNET_NETWORK_PASSPHRASE: process.env.NEXT_PUBLIC_STELLAR_TESTNET_NETWORK_PASSPHRASE,
+    NEXT_PUBLIC_STELLAR_TESTNET_RPC_URL: process.env.NEXT_PUBLIC_STELLAR_TESTNET_RPC_URL,
+    NEXT_PUBLIC_STELLAR_TESTNET_NDI_STAKING_CONTRACT_ID:
+      process.env.NEXT_PUBLIC_STELLAR_TESTNET_NDI_STAKING_CONTRACT_ID,
+    NEXT_PUBLIC_STELLAR_MAINNET_NETWORK_PASSPHRASE: process.env.NEXT_PUBLIC_STELLAR_MAINNET_NETWORK_PASSPHRASE,
+    NEXT_PUBLIC_STELLAR_MAINNET_RPC_URL: process.env.NEXT_PUBLIC_STELLAR_MAINNET_RPC_URL,
+    NEXT_PUBLIC_STELLAR_MAINNET_NDI_STAKING_CONTRACT_ID:
+      process.env.NEXT_PUBLIC_STELLAR_MAINNET_NDI_STAKING_CONTRACT_ID,
   };
 }
