@@ -16,6 +16,8 @@ permissions:
 
 env:
   CARGO_TERM_COLOR: always
+  # Keep in sync with release.yml, wasm-digest.yml and storage-layout.yml.
+  STELLAR_CLI_VERSION: "28.1.0"
 
 defaults:
   run:
@@ -53,15 +55,11 @@ jobs:
           tar -xzf /tmp/stellar-cli.tar.gz -C "$HOME/.local/bin" stellar
           echo "$HOME/.local/bin" >> "$GITHUB_PATH"
 
-      - name: Build Docker image
-        run: docker build -f Dockerfile.stellar -t ndi-fi-stellar .
-
-
       - name: cargo fmt --check
-        run: docker run --rm ndi-fi-stellar cargo fmt --all --check
+        run: cargo fmt --all --check
 
       - name: cargo clippy
-        run: docker run --rm ndi-fi-stellar cargo clippy --all-targets --locked -- -D warnings
+        run: cargo clippy --all-targets --locked -- -D warnings
 
       - name: cargo test
         run: cargo test --locked
@@ -71,10 +69,9 @@ jobs:
           stellar --version
           stellar contract build
           for c in ndi_token ndi_lending ndi_staking; do
-            docker cp "stellar-build:/app/stellar/target/wasm32v1-none/release/${c}.wasm" target/wasm32v1-none/release/
+            test -f "target/wasm32v1-none/release/${c}.wasm"
+            ls -l "target/wasm32v1-none/release/${c}.wasm"
           done
-
-          docker rm stellar-build
 
       # Retention is documented in CONTRIBUTING.md ("Build artifacts").
       - name: Upload compiled .wasm contracts
