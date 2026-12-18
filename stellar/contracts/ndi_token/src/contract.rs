@@ -30,6 +30,18 @@ const PERSISTENT_TTL_THRESHOLD: u32 = 30 * DAY_IN_LEDGERS;
 const PERSISTENT_TTL_EXTEND_TO: u32 = 90 * DAY_IN_LEDGERS;
 
 /// Errors raised by the NdiToken contract.
+///
+/// # Error codes
+///
+/// | Code | Variant            | Meaning                                                  |
+/// |------|--------------------|----------------------------------------------------------|
+/// |  1   | `InvalidAmount`    | Amount is zero or negative.                              |
+/// |  2   | `LengthMismatch`   | `recipients` and `amounts` arrays have different lengths.|
+/// |  3   | `EmptyBatch`       | Batch distribute called with no recipients.              |
+/// |  4   | `CannotRecoverSelf`| Attempted to sweep the token's own balance.              |
+/// |  5   | `ExceedsMaxSupply` | Mint would push total supply above the 1 B cap.          |
+/// |  6   | `MathOverflow`     | Arithmetic overflow in supply or batch accumulation.     |
+/// |  7   | `Unauthorized`     | Caller does not hold the required role for this action.  |
 #[contracterror]
 #[derive(Copy, Clone, Debug, Eq, PartialEq, PartialOrd, Ord)]
 #[repr(u32)]
@@ -46,6 +58,8 @@ pub enum TokenError {
     ExceedsMaxSupply = 5,
     /// Arithmetic overflow.
     MathOverflow = 6,
+    /// Caller does not hold the required role for this action.
+    Unauthorized = 7,
 }
 
 #[contracttype]

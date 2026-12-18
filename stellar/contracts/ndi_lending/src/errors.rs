@@ -2,6 +2,24 @@ use soroban_sdk::contracterror;
 
 /// Errors raised by the NdiLending contract. OpenZeppelin modules use their
 /// own codes (vault 400+, pausable 1000+, ownable 2100+), so these stay below 100.
+///
+/// # Error codes
+///
+/// | Code | Variant              | Meaning                                               |
+/// |------|----------------------|-------------------------------------------------------|
+/// |  1   | `InvalidAmount`      | Amount or share count is zero or negative.            |
+/// |  2   | `DepositCapExceeded` | Deposit would push managed assets above the cap.      |
+/// |  3   | `InsufficientShares` | Owner does not hold enough shares to withdraw/redeem. |
+/// |  4   | `InsufficientLiquidity` | Not enough idle assets; some are lent out.         |
+/// |  5   | `ZeroShares`         | Deposit too small to mint at least one share.         |
+/// |  6   | `ZeroAssets`         | Redeem too small to return at least one asset unit.   |
+/// |  7   | `NoBorrower`         | No borrower has been authorised via `set_borrower`.   |
+/// |  8   | `DebtOutstanding`    | Borrower change rejected while debt > 0.              |
+/// |  9   | `NoDebt`             | `repay` called when outstanding debt is zero.         |
+/// | 10   | `InvalidRate`        | Interest rate is outside `0..=MAX_RATE`.              |
+/// | 11   | `InvalidCap`         | Deposit cap must be greater than zero.                |
+/// | 12   | `MathOverflow`       | Arithmetic overflow in share/debt calculation.        |
+/// | 13   | `Unauthorized`       | Caller is not the authorised borrower.                |
 #[contracterror]
 #[derive(Copy, Clone, Debug, Eq, PartialEq, PartialOrd, Ord)]
 #[repr(u32)]
@@ -30,4 +48,6 @@ pub enum LendingError {
     InvalidCap = 11,
     /// Arithmetic overflow.
     MathOverflow = 12,
+    /// Caller is not the authorised borrower.
+    Unauthorized = 13,
 }
