@@ -7,7 +7,8 @@ use soroban_sdk::{
 };
 
 use crate::{
-    NdiToken, NdiTokenClient, RewardDistributed, TokenError, DECIMALS, INITIAL_SUPPLY, MAX_SUPPLY,
+    AdminChanged, Burned, Minted, NdiToken, NdiTokenClient, Paused, RewardDistributed, TokenError,
+    Unpaused, Upgraded, DECIMALS, INITIAL_SUPPLY, MAX_SUPPLY,
 };
 
 const UNIT: i128 = 10_000_000;
@@ -71,12 +72,60 @@ fn owner_can_mint() {
 }
 
 #[test]
-fn mint_requires_owner_auth() {
+fn mint_requires_minter_role() {
     let s = setup();
     let attacker = Address::generate(&s.e);
     sign_as(&s, &attacker, "mint", (&attacker, 1_i128).into_val(&s.e));
     assert!(s.token.try_mint(&attacker, &1).is_err());
     assert_eq!(s.token.balance(&attacker), 0);
+}
+
+#[test]
+fn minter_role_can_mint_and_emits_event() {
+    let s = setup();
+    let minter = Address::generate(&s.e);
+    let user = Address::generate(&s.e);
+    s.token.grant_minter(&minter);
+    assert!(s.token.is_minter(&minter));
+
+    s.token.mint(&user, &(250 * UNIT));
+    assert_eq!(s.token.balance(&user), 250 * UNIT);
+
+    let expected = Minted {
+        to: user.clone(),
+        amount: 250 * UNIT,
+    }
+    .to_xdr(&s.e, &s.id);
+    assert!(s.e.events().all().events().contains(&expected));
+}
+
+#[test]
+fn revoked_minter_cannot_mint() {
+    let s = setup();
+    let minter = Address::generate(&s.e);
+    let user = Address::generate(&s.e);
+    s.token.grant_minter(&minter);
+    s.token.revoke_minter(&minter);
+    assert!(!s.token.is_minter(&minter));
+
+    sign_as(
+        &s,
+        &minter,
+        "mint",
+        (&user, 1_i128).into_val(&s.e),
+    );
+    assert!(s.token.try_mint(&user, &1).is_err());
+    assert_eq!(s.token.balance(&user), 0);
+}
+
+#[test]
+fn grant_minter_requires_admin() {
+    let s = setup();
+    let attacker = Address::generate(&s.e);
+    let target = Address::generate(&s.e);
+    sign_as(&s, &attacker, "grant_minter", (&target,).into_val(&s.e));
+    assert!(s.token.try_grant_minter(&target).is_err());
+    assert!(!s.token.is_minter(&target));
 }
 
 #[test]
@@ -132,6 +181,60 @@ fn burn_reduces_supply() {
     s.token.burn(&s.owner, &(1_000 * UNIT));
     assert_eq!(s.token.total_supply(), INITIAL_SUPPLY - 1_000 * UNIT);
     assert_eq!(s.token.balance(&s.owner), INITIAL_SUPPLY - 1_000 * UNIT);
+
+    let expected = Burned {
+        from: s.owner.clone(),
+        amount: 1_000 * UNIT,
+    }
+    .to_xdr(&s.e, &s.id);
+    assert!(s.e.events().all().events().contains(&expected));
+}
+
+#[test]
+fn holder_can_burn_own_tokens() {
+    let s = setup();
+    let holder = Address::generate(&s.e);
+    s.token.transfer(&s.owner, &holder, &(50 * UNIT));
+
+    sign_as(&s, &holder, "burn", (&holder, 10_i128).into_val(&s.e));
+    s.token.burn(&holder, &(10 * UNIT));
+    assert_eq!(s.token.balance(&holder), 40 * UNIT);
+}
+
+#[test]
+fn unauthorized_caller_cannot_burn_others_tokens() {
+    let s = setup();
+    let holder = Address::generate(&s.e);
+    let attacker = Address::generate(&s.e);
+    s.token.transfer(&s.owner, &holder, &(50 * UNIT));
+
+    sign_as(&s, &attacker, "burn", (&holder, 10_i128).into_val(&s.e));
+    assert!(s.token.try_burn(&holder, &(10 * UNIT)).is_err());
+    assert_eq!(s.token.balance(&holder), 50 * UNIT);
+}
+
+#[test]
+fn authorized_burner_can_burn_others_tokens() {
+    let s = setup();
+    let holder = Address::generate(&s.e);
+    let burner = Address::generate(&s.e);
+    s.token.transfer(&s.owner, &holder, &(50 * UNIT));
+    s.token.grant_burner(&burner);
+    assert!(s.token.is_burner(&burner));
+
+    sign_as(&s, &burner, "burn", (&holder, 10_i128).into_val(&s.e));
+    s.token.burn(&holder, &(10 * UNIT));
+    assert_eq!(s.token.balance(&holder), 40 * UNIT);
+}
+
+#[test]
+fn grant_burner_requires_admin() {
+    let s = setup();
+    let attacker = Address::generate(&s.e);
+    let target = Address::generate(&s.e);
+    sign_as(&s, &attacker, "grant_burner", (&target,).into_val(&s.e));
+    assert!(s.token.try_grant_burner(&target).is_err());
+    assert!(!s.token.is_burner(&target));
 }
 
 #[test]
@@ -164,6 +267,25 @@ fn pause_requires_owner_auth() {
 }
 
 #[test]
+fn pause_and_unpause_emit_events_and_only_admin_unpauses() {
+    let s = setup();
+    let attacker = Address::generate(&s.e);
+
+    s.token.pause(&s.owner);
+    let paused_event = Paused { admin: s.owner.clone() }.to_xdr(&s.e, &s.id);
+    assert!(s.e.events().all().events().contains(&paused_event));
+
+    sign_as(&s, &attacker, "unpause", (&attacker,).into_val(&s.e));
+    assert!(s.token.try_unpause(&attacker).is_err());
+    assert!(s.token.paused());
+
+    s.token.unpause(&s.owner);
+    let unpaused_event = Unpaused { admin: s.owner.clone() }.to_xdr(&s.e, &s.id);
+    assert!(s.e.events().all().events().contains(&unpaused_event));
+    assert!(!s.token.paused());
+}
+
+#[test]
 fn distribute_reward_mints_records_time_and_emits_event() {
     let s = setup();
     let user = Address::generate(&s.e);
@@ -192,6 +314,52 @@ fn distribute_reward_rejects_zero_amount() {
         s.token.try_distribute_reward(&user, &0, &reason),
         Err(Ok(TokenError::InvalidAmount))
     );
+}
+
+#[test]
+fn distribute_reward_requires_reward_role() {
+    let s = setup();
+    let attacker = Address::generate(&s.e);
+    let user = Address::generate(&s.e);
+    let reason = String::from_str(&s.e, "x");
+
+    sign_as(
+        &s,
+        &attacker,
+        "distribute_reward",
+        (&user, 1_i128, reason.clone()).into_val(&s.e),
+    );
+    assert!(s.token.try_distribute_reward(&user, &1, &reason).is_err());
+    assert_eq!(s.token.balance(&user), 0);
+}
+
+#[test]
+fn reward_role_can_distribute_reward() {
+    let s = setup();
+    let rewarder = Address::generate(&s.e);
+    let user = Address::generate(&s.e);
+    let reason = String::from_str(&s.e, "epoch");
+    s.token.grant_rewarder(&rewarder);
+    assert!(s.token.is_rewarder(&rewarder));
+
+    sign_as(
+        &s,
+        &rewarder,
+        "distribute_reward",
+        (&user, 5_i128, reason.clone()).into_val(&s.e),
+    );
+    s.token.distribute_reward(&user, &5, &reason);
+    assert_eq!(s.token.balance(&user), 5);
+}
+
+#[test]
+fn grant_rewarder_requires_admin() {
+    let s = setup();
+    let attacker = Address::generate(&s.e);
+    let target = Address::generate(&s.e);
+    sign_as(&s, &attacker, "grant_rewarder", (&target,).into_val(&s.e));
+    assert!(s.token.try_grant_rewarder(&target).is_err());
+    assert!(!s.token.is_rewarder(&target));
 }
 
 #[test]
@@ -270,4 +438,48 @@ fn ownership_transfer_two_step() {
     s.token.transfer_ownership(&new_owner, &(ledger + 100));
     s.token.accept_ownership();
     assert_eq!(s.token.get_owner(), Some(new_owner));
+}
+
+#[test]
+fn set_admin_restricted_to_current_admin_and_emits_event() {
+    let s = setup();
+    let attacker = Address::generate(&s.e);
+    let new_admin = Address::generate(&s.e);
+
+    sign_as(&s, &attacker, "set_admin", (&new_admin,).into_val(&s.e));
+    assert!(s.token.try_set_admin(&new_admin).is_err());
+    assert_eq!(s.token.get_owner(), Some(s.owner.clone()));
+
+    s.token.set_admin(&new_admin);
+    assert_eq!(s.token.get_owner(), Some(new_admin.clone()));
+
+    let expected = AdminChanged {
+        old_admin: s.owner.clone(),
+        new_admin: new_admin.clone(),
+    }
+    .to_xdr(&s.e, &s.id);
+    assert!(s.e.events().all().events().contains(&expected));
+}
+
+#[test]
+fn upgrade_restricted_to_current_admin_and_emits_event() {
+    let s = setup();
+    let attacker = Address::generate(&s.e);
+    let new_wasm = soroban_sdk::BytesN::from_array(&s.e, &[1u8; 32]);
+
+    sign_as(
+        &s,
+        &attacker,
+        "upgrade",
+        (&new_wasm,).into_val(&s.e),
+    );
+    assert!(s.token.try_upgrade(&new_wasm).is_err());
+
+    s.token.upgrade(&new_wasm);
+    let expected = Upgraded {
+        admin: s.owner.clone(),
+        new_wasm_hash: new_wasm.clone(),
+    }
+    .to_xdr(&s.e, &s.id);
+    assert!(s.e.events().all().events().contains(&expected));
 }
