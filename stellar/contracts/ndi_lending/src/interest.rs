@@ -4,6 +4,29 @@
 //! 100% APR and `500_000` means 5% APR. Interest is simple (not compounded
 //! inside one accrual period); the lending contract capitalises it into the
 //! debt every time the debt is touched. All math is integer and checked.
+//!
+//! # Time source
+//!
+//! The contract uses `Env::ledger().timestamp()` — the Stellar ledger's
+//! close time in Unix seconds — as the sole time source for interest accrual.
+//! This is chosen over ledger sequence numbers because:
+//!
+//! * It is denominated in calendar seconds, matching the `SECONDS_PER_YEAR`
+//!   constant and making APR arithmetic straightforward.
+//! * The Stellar protocol guarantees that the ledger timestamp never moves
+//!   backwards between consecutive ledger closes. The contract additionally
+//!   uses `saturating_sub` when computing elapsed time, so a timestamp that
+//!   somehow equals the previous one (elapsed = 0) simply accrues nothing
+//!   rather than panicking — a safe no-op.
+//!
+//! # Lazy accrual
+//!
+//! Interest is **not** accrued on a schedule. Instead, any function that
+//! reads or modifies the debt (`borrow`, `repay`, `set_interest_rate`, and
+//! every read of `total_assets`) calls `debt_with_interest` or `accrue`,
+//! which computes interest for the period since `last_accrual` and
+//! immediately capitalises it. This "lazy" approach keeps gas costs low and
+//! avoids the need for keeper bots.
 
 /// Fixed-point scale for rates: 1e7 = 100%.
 pub const RATE_SCALE: i128 = 10_000_000;
