@@ -1,7 +1,14 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
-import { createInputConfig, isErrorState, formatDecimalInput } from './input-config.js';
+import {
+  createInputConfig,
+  isErrorState,
+  formatDecimalInput,
+  validateAmountInput,
+  sanitizeAmountInput,
+  isSubmitDisabled,
+} from './input-config.js';
 
 // ── createInputConfig ────────────────────────────────────────────────────────
 
@@ -170,4 +177,127 @@ test('maxDecimals clamped — out-of-range values fall back to 18', () => {
   // Values outside 0–18 get clamped internally, so negative → 0, > 18 → 18.
   assert.equal(formatDecimalInput('1.123456789', -1), '1');
   assert.equal(formatDecimalInput('1.1234567890123456789', 100), '1.123456789012345678');
+});
+
+// ── validateAmountInput ──────────────────────────────────────────────────────
+
+test('validateAmountInput accepts a valid positive amount', () => {
+  const result = validateAmountInput('1.5', { maxDecimals: 6, balance: '10' });
+  assert.equal(result.valid, true);
+  assert.equal(result.error, '');
+});
+
+test('validateAmountInput rejects empty input', () => {
+  const result = validateAmountInput('', { maxDecimals: 6, balance: '10' });
+  assert.equal(result.valid, false);
+  assert.ok(result.error.length > 0, 'expected an inline error message');
+});
+
+test('validateAmountInput rejects non-numeric input', () => {
+  ['abc', '1a2', '1,000', '1 000', 'NaN', 'Infinity'].forEach((value) => {
+    const result = validateAmountInput(value, { maxDecimals: 6, balance: '10' });
+    assert.equal(result.valid, false, `expected ${value} to be rejected`);
+    assert.ok(result.error.length > 0, `expected error message for ${value}`);
+  });
+});
+
+test('validateAmountInput rejects negative input', () => {
+  ['-1', '-0.5', '- 2'].forEach((value) => {
+    const result = validateAmountInput(value, { maxDecimals: 6, balance: '10' });
+    assert.equal(result.valid, false, `expected ${value} to be rejected`);
+    assert.ok(result.error.length > 0, `expected error message for ${value}`);
+  });
+});
+
+test('validateAmountInput rejects over-balance input', () => {
+  const result = validateAmountInput('10.000001', { maxDecimals: 6, balance: '10' });
+  assert.equal(result.valid, false);
+  assert.ok(result.error.length > 0, 'expected an over-balance error message');
+});
+
+test('validateAmountInput accepts amount equal to balance', () => {
+  const result = validateAmountInput('10', { maxDecimals: 6, balance: '10' });
+  assert.equal(result.valid, true);
+  assert.equal(result.error, '');
+});
+
+test('validateAmountInput rejects too many decimal places', () => {
+  const result = validateAmountInput('1.1234567', { maxDecimals: 6, balance: '10' });
+  assert.equal(result.valid, false);
+  assert.ok(result.error.length > 0, 'expected a decimal precision error message');
+});
+
+test('validateAmountInput accepts amount at the decimal limit', () => {
+  const result = validateAmountInput('1.123456', { maxDecimals: 6, balance: '10' });
+  assert.equal(result.valid, true);
+  assert.equal(result.error, '');
+});
+
+test('validateAmountInput rejects zero when a positive amount is required', () => {
+  const result = validateAmountInput('0', { maxDecimals: 6, balance: '10' });
+  assert.equal(result.valid, false);
+  assert.ok(result.error.length > 0, 'expected an error message for zero');
+});
+
+test('validateAmountInput skips balance check when no balance is provided', () => {
+  const result = validateAmountInput('999999', { maxDecimals: 6 });
+  assert.equal(result.valid, true);
+  assert.equal(result.error, '');
+});
+
+test('validateAmountInput handles non-string and nullish input', () => {
+  [null, undefined, 42, {}].forEach((value) => {
+    const result = validateAmountInput(value, { maxDecimals: 6, balance: '10' });
+    assert.equal(result.valid, false, `expected ${String(value)} to be rejected`);
+    assert.ok(result.error.length > 0);
+  });
+});
+
+test('validateAmountInput returns a frozen result object', () => {
+  const result = validateAmountInput('1', { maxDecimals: 6, balance: '10' });
+  assert.ok(Object.isFrozen(result), 'validation result must be frozen');
+});
+
+// ── sanitizeAmountInput ──────────────────────────────────────────────────────
+
+test('sanitizeAmountInput strips non-numeric characters', () => {
+  assert.equal(sanitizeAmountInput('$1,000.50', { maxDecimals: 6 }), '1000.50');
+  assert.equal(sanitizeAmountInput('1a2b3c', { maxDecimals: 6 }), '123');
+});
+
+test('sanitizeAmountInput removes negative signs', () => {
+  assert.equal(sanitizeAmountInput('-42', { maxDecimals: 6 }), '42');
+  assert.equal(sanitizeAmountInput('-0.5', { maxDecimals: 6 }), '0.5');
+});
+
+test('sanitizeAmountInput enforces token decimals', () => {
+  assert.equal(sanitizeAmountInput('1.123456789', { maxDecimals: 6 }), '1.123456');
+  assert.equal(sanitizeAmountInput('1.5', { maxDecimals: 0 }), '1');
+});
+
+test('sanitizeAmountInput clamps to balance when provided', () => {
+  assert.equal(sanitizeAmountInput('25', { maxDecimals: 6, balance: '10' }), '10');
+  assert.equal(sanitizeAmountInput('5', { maxDecimals: 6, balance: '10' }), '5');
+});
+
+test('sanitizeAmountInput handles empty and nullish input', () => {
+  assert.equal(sanitizeAmountInput('', { maxDecimals: 6 }), '');
+  assert.equal(sanitizeAmountInput(null, { maxDecimals: 6 }), '');
+  assert.equal(sanitizeAmountInput(undefined, { maxDecimals: 6 }), '');
+});
+
+// ── isSubmitDisabled ─────────────────────────────────────────────────────────
+
+test('isSubmitDisabled returns true for invalid input', () => {
+  assert.equal(isSubmitDisabled('', { maxDecimals: 6, balance: '10' }), true);
+  assert.equal(isSubmitDisabled('abc', { maxDecimals: 6, balance: '10' }), true);
+  assert.equal(isSubmitDisabled('-1', { maxDecimals: 6, balance: '10' }), true);
+  assert.equal(isSubmitDisabled('11', { maxDecimals: 6, balance: '10' }), true);
+  assert.equal(isSubmitDisabled('1.1234567', { maxDecimals: 6, balance: '10' }), true);
+});
+
+test('isSubmitDisabled returns false for valid input', () => {
+  assert.equal(isSubmitDisabled('1', { maxDecimals: 6, balance: '10' }), false);
+  assert.equal(isSubmitDisabled('10', { maxDecimals: 6, balance: '10' }), false);
+  assert.equal(isSubmitDisabled('0.000001', { maxDecimals: 6, balance: '10' }), false);
 });
