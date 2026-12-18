@@ -132,8 +132,12 @@ export class NdiInput extends HTMLElement {
     // Preserve current value across re-renders caused by attribute changes.
     const currentValue = this.#inputEl?.value ?? this.getAttribute('value') ?? '';
 
-    // aria-describedby: wire to error when present, otherwise to helper.
-    const describedBy = hasError ? errorId : config.helper ? helperId : '';
+    // aria-describedby: reference both error and helper text when present so
+    // screen readers announce all supporting information.
+    const describedByIds = [];
+    if (hasError) describedByIds.push(errorId);
+    if (config.helper) describedByIds.push(helperId);
+    const describedBy = describedByIds.join(' ');
 
     // For number inputs we keep the native type as "text" and validate
     // manually so we can control decimal formatting precisely.
@@ -167,7 +171,7 @@ export class NdiInput extends HTMLElement {
             ${config.placeholder ? `placeholder="${escapeHtml(config.placeholder)}"` : ''}
             ${name ? `name="${escapeHtml(name)}"` : ''}
             ${describedBy ? `aria-describedby="${escapeHtml(describedBy)}"` : ''}
-            ${hasError ? 'aria-invalid="true"' : ''}
+            ${hasError ? 'aria-invalid="true"' : 'aria-invalid="false"'}
             ${isDisabled ? 'disabled' : ''}
             ${isReadonly ? 'readonly' : ''}
             value="${escapeHtml(currentValue)}"
@@ -200,6 +204,7 @@ export class NdiInput extends HTMLElement {
           id="${escapeHtml(errorId)}"
           role="alert"
           aria-live="polite"
+          ${hasError ? '' : 'hidden'}
         >${escapeHtml(config.error)}</p>
       </div>`;
 
@@ -257,6 +262,14 @@ export class NdiInput extends HTMLElement {
             composed: true,
           }),
         );
+      });
+      // Native <button> is already keyboard reachable (Enter/Space), but we
+      // ensure focus stays visible and the control remains in tab order.
+      maxBtn.addEventListener('keydown', (event) => {
+        if (event.key === 'Enter' || event.key === ' ') {
+          event.preventDefault();
+          maxBtn.click();
+        }
       });
     }
   }

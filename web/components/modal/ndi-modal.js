@@ -198,23 +198,35 @@ export class NdiModal extends HTMLElement {
 
     const id = this.#instanceId;
     const titleId = `${id}-title`;
+    const label = config.label || 'Dialog';
 
     // Inject stylesheet link once.
     const cssHref = new URL('./ndi-modal.css', import.meta.url).href;
 
     root.innerHTML = `
       <link rel="stylesheet" href="${cssHref}">
+      <style>
+        .ndi-modal__panel :is(a, button, input, select, textarea, summary, [tabindex]):focus-visible {
+          outline: 2px solid var(--ndi-focus-ring, #2563eb);
+          outline-offset: 2px;
+        }
+        .ndi-modal__panel:focus-visible {
+          outline: 2px solid var(--ndi-focus-ring, #2563eb);
+          outline-offset: 2px;
+        }
+      </style>
       <div class="ndi-modal__backdrop" role="presentation" data-backdrop>
         <div
           class="ndi-modal__panel"
           role="dialog"
           aria-modal="true"
+          aria-label="${label}"
           aria-labelledby="${titleId}"
           data-size="${config.size}"
         >
           <div class="ndi-modal__header">
             <div class="ndi-modal__title-slot" id="${titleId}">
-              <slot name="header"></slot>
+              <slot name="header">${label}</slot>
             </div>
             <button
               class="ndi-modal__close"
@@ -248,16 +260,14 @@ export class NdiModal extends HTMLElement {
   #trapFocus() {
     // Move focus into the dialog on the next tick so the DOM is painted.
     requestAnimationFrame(() => {
+      const panel = this.shadowRoot?.querySelector('.ndi-modal__panel');
       const focusable = getFocusable(this.shadowRoot);
       if (focusable.length > 0) {
         focusable[0].focus();
-      } else {
+      } else if (panel) {
         // Fallback: focus the panel itself.
-        const panel = this.shadowRoot?.querySelector('.ndi-modal__panel');
-        if (panel) {
-          panel.setAttribute('tabindex', '-1');
-          panel.focus();
-        }
+        panel.setAttribute('tabindex', '-1');
+        panel.focus();
       }
     });
   }
@@ -309,18 +319,22 @@ export class NdiModal extends HTMLElement {
 
   #handleTab(event) {
     const focusable = getFocusable(this.shadowRoot);
-    if (focusable.length === 0) return;
+    if (focusable.length === 0) {
+      event.preventDefault();
+      return;
+    }
 
     const first = focusable[0];
     const last = focusable[focusable.length - 1];
+    const active = this.shadowRoot.activeElement;
 
     if (event.shiftKey) {
-      if (document.activeElement === first || this.shadowRoot.activeElement === first) {
+      if (active === first || active === null || active === this.shadowRoot) {
         event.preventDefault();
         last.focus();
       }
     } else {
-      if (document.activeElement === last || this.shadowRoot.activeElement === last) {
+      if (active === last || active === null || active === this.shadowRoot) {
         event.preventDefault();
         first.focus();
       }

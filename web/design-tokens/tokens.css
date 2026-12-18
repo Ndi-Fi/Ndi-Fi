@@ -270,3 +270,69 @@
      block only needs to reset `color-scheme` for form controls and scrollbars. */
   color-scheme: light;
 }
+
+/* ---- Accessibility: visible focus states ---- */
+
+/* Never remove focus outlines for keyboard users. */
+:focus {
+  outline: 2px solid var(--ndi-color-focus-ring);
+  outline-offset: 2px;
+}
+
+/* Only show the ring for keyboard/programmatic focus, not mouse clicks. */
+:focus:not(:focus-visible) {
+  outline: none;
+}
+
+:focus-visible {
+  outline: 2px solid var(--ndi-color-focus-ring);
+  outline-offset: 2px;
+}
+
+/* ---- Accessibility: skip-to-content link ---- */
+
+.ndi-skip-link {
+  position: absolute;
+  top: 0;
+  left: 0;
+  z-index: 1000;
+  padding: var(--ndi-space-2) var(--ndi-space-4);
+  background: var(--ndi-color-surface);
+  color: var(--ndi-color-foreground);
+  border: 2px solid var(--ndi-color-focus-ring);
+  border-radius: var(--ndi-radius-md);
+  font-family: var(--ndi-font-sans);
+  font-size: var(--ndi-text-sm);
+  font-weight: var(--ndi-weight-semibold);
+  text-decoration: none;
+  transform: translateY(-200%);
+  transition: transform 0.15s ease-in-out;
+}
+
+.ndi-skip-link:focus,
+.ndi-skip-link:focus-visible {
+  transform: translateY(0);
+  outline: 2px solid var(--ndi-color-focus-ring);
+  outline-offset: 2px;
+}
+
+/* ---- Accessibility: visually hidden helper (screen-reader only) ---- */
+
+.ndi-visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+}
+
+/* ---- Accessibility: reduced motion ---- */
+@media (prefers-reduced-motion: reduce) {
+  .ndi-skip-link {
+    transition: none;
+  }
+}

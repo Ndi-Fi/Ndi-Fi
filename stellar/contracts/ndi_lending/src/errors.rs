@@ -30,4 +30,6 @@ pub enum LendingError {
     InvalidCap = 11,
     /// Arithmetic overflow.
     MathOverflow = 12,
+    /// Caller is not the single owner-approved borrower.
+    UnauthorizedBorrower = 13,
 }
