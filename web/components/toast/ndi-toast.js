@@ -43,9 +43,13 @@ export class NdiToast extends HTMLElement {
     const container = document.createElement('div');
     container.className = 'ndi-toast__container';
     container.setAttribute('data-toast-container', '');
+    container.setAttribute('role', 'region');
+    container.setAttribute('aria-label', 'Notifications');
+    container.setAttribute('aria-live', 'off');
 
     // aria-live region for non-error toasts (polite — does not interrupt)
     const politeRegion = document.createElement('div');
+    politeRegion.setAttribute('role', 'status');
     politeRegion.setAttribute('aria-live', 'polite');
     politeRegion.setAttribute('aria-atomic', 'false');
     politeRegion.setAttribute('aria-relevant', 'additions');
@@ -54,6 +58,7 @@ export class NdiToast extends HTMLElement {
 
     // aria-live region for error toasts (assertive — interrupts AT immediately)
     const assertiveRegion = document.createElement('div');
+    assertiveRegion.setAttribute('role', 'alert');
     assertiveRegion.setAttribute('aria-live', 'assertive');
     assertiveRegion.setAttribute('aria-atomic', 'true');
     assertiveRegion.style.cssText = politeRegion.style.cssText;
@@ -128,12 +133,14 @@ export class NdiToast extends HTMLElement {
     item.className = 'ndi-toast__item';
     item.setAttribute('data-type', config.type);
     item.setAttribute('role', isError ? 'alert' : 'status');
+    item.setAttribute('aria-live', isError ? 'assertive' : 'polite');
+    item.setAttribute('aria-atomic', 'true');
     item.setAttribute('aria-label', [config.title, config.message].filter(Boolean).join(' — '));
     item.setAttribute('data-toast-id', id);
     if (hasTitle) item.setAttribute('data-has-title', '');
 
     item.innerHTML = `
-      <span class="ndi-toast__icon">${getToastIcon(config.type)}</span>
+      <span class="ndi-toast__icon" aria-hidden="true">${getToastIcon(config.type)}</span>
       <div class="ndi-toast__body">
         ${hasTitle ? `<p class="ndi-toast__title">${escapeHtml(config.title)}</p>` : ''}
         <p class="ndi-toast__message">${escapeHtml(config.message)}</p>
@@ -144,8 +151,17 @@ export class NdiToast extends HTMLElement {
         aria-label="Close notification"
       >×</button>`;
 
-    item.querySelector('.ndi-toast__close').addEventListener('click', () => {
+    const closeButton = item.querySelector('.ndi-toast__close');
+    closeButton.addEventListener('click', () => {
       this.#dismiss(id);
+    });
+
+    // Keyboard support: Escape dismisses the toast when focus is inside it
+    item.addEventListener('keydown', (event) => {
+      if (event.key === 'Escape') {
+        event.stopPropagation();
+        this.#dismiss(id);
+      }
     });
 
     return item;
@@ -187,6 +203,9 @@ export class NdiToast extends HTMLElement {
 
     // Trigger the CSS exit animation, then remove from DOM once it finishes
     entry.element.setAttribute('data-dismissing', '');
+    entry.element.setAttribute('aria-hidden', 'true');
+    entry.element.removeAttribute('role');
+    entry.element.removeAttribute('aria-live');
 
     const onEnd = () => {
       entry.element.removeEventListener('animationend', onEnd);

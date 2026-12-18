@@ -6,6 +6,10 @@
   "description": "Shared, framework-agnostic UI pieces for Ndi-Fi",
   "scripts": {
     "test": "node --test",
+    "test:a11y": "node scripts/check-a11y.js",
     "validate:env": "node scripts/validate-env.js"
+  },
+  "devDependencies": {
+    "axe-core": "^4.10.2"
   }
 }

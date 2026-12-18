@@ -116,25 +116,48 @@
         gap: var(--ndi-space-4);
         grid-template-columns: repeat(auto-fit, minmax(16rem, 1fr));
       }
+      .skip-link {
+        position: absolute;
+        left: var(--preview-pad);
+        top: -100%;
+        z-index: 100;
+        padding: 0.5rem 0.75rem;
+        border-radius: var(--ndi-radius-md);
+        background: var(--ndi-color-primary);
+        color: var(--ndi-color-on-primary, #fff);
+        font-weight: var(--ndi-weight-semibold);
+        text-decoration: none;
+      }
+      .skip-link:focus,
+      .skip-link:focus-visible {
+        top: 0.5rem;
+        outline: 2px solid var(--ndi-color-foreground);
+        outline-offset: 2px;
+      }
+      :focus-visible {
+        outline: 2px solid var(--ndi-color-primary);
+        outline-offset: 2px;
+      }
       @media (prefers-color-scheme: dark) {
         /* tokens.css already handles colours; this keeps the page tidy. */
       }
     </style>
   </head>
   <body>
-    <header>
+    <a class="skip-link" href="#main-content">Skip to main content</a>
+    <header role="banner">
       <strong>Ndi-Fi</strong> · design system preview
-      <div class="toolbar" style="margin-top: 1rem">
+      <nav class="toolbar" aria-label="Preview controls" style="margin-top: 1rem">
         <label for="theme">Theme</label>
         <select id="theme" aria-label="Color theme">
           <option value="auto">Auto</option>
           <option value="light">Light</option>
           <option value="dark">Dark</option>
         </select>
-      </div>
+      </nav>
     </header>
 
-    <main>
+    <main id="main-content" role="main" tabindex="-1">
       <section class="card">
         <h1>Ndi-Fi design system</h1>
         <p>
@@ -258,7 +281,9 @@
       </section>
     </main>
 
-    <ndi-footer base-url="../"></ndi-footer>
+    <div role="contentinfo">
+      <ndi-footer base-url="../"></ndi-footer>
+    </div>
 
     <script type="module" src="./components/footer/ndi-footer.js"></script>
     <script type="module" src="./components/button/ndi-button.js"></script>
@@ -287,6 +312,10 @@
         lines.unshift(msg);
         logEl.textContent = lines.slice(0, 6).join('\n');
       };
+      logEl.setAttribute('role', 'log');
+      logEl.setAttribute('aria-live', 'polite');
+      logEl.setAttribute('aria-label', 'Transaction log');
+      daiEl.setAttribute('aria-live', 'polite');
       const fmt = (wei) => `${(wei / DECIMALS)}.${(wei % DECIMALS).toString().padStart(6, '0').slice(0, 6)}`;
 
       const store = new OptimisticStore({
