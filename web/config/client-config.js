@@ -31,10 +31,13 @@
 
 /**
  * @typedef {object} ClientConfig
- * @property {{ mainnet: NetworkConfig, testnet: NetworkConfig }} networks
+ * @property {{ mainnet: NetworkConfig, testnet: NetworkConfig, anvil: NetworkConfig }} networks
  * @property {Readonly<{ chains: ReadonlyArray<WagmiChainConfig>, lastConnectorStorageKey: string, borrowHealthFactorBuffer: number }>} wallet
  * @property {StellarConfig} stellar
  */
+
+const ANVIL_CHAIN_ID = 31337;
+const ANVIL_RPC_URL = 'http://127.0.0.1:8545';
 
 const PUBLIC_ENV = Object.freeze({
   mainnet: Object.freeze({
@@ -57,6 +60,16 @@ const PUBLIC_ENV = Object.freeze({
       ndiFiVault: 'NEXT_PUBLIC_TESTNET_NDI_FI_VAULT_ADDRESS',
       ndiFiLending: 'NEXT_PUBLIC_TESTNET_NDI_FI_LENDING_ADDRESS',
       ndiStaking: 'NEXT_PUBLIC_TESTNET_NDI_STAKING_ADDRESS',
+    }),
+  }),
+  anvil: Object.freeze({
+    chainId: 'NEXT_PUBLIC_ANVIL_CHAIN_ID',
+    rpcUrl: 'NEXT_PUBLIC_ANVIL_RPC_URL',
+    addresses: Object.freeze({
+      ndiPoint: 'NEXT_PUBLIC_ANVIL_NDI_POINT_ADDRESS',
+      ndiFiVault: 'NEXT_PUBLIC_ANVIL_NDI_FI_VAULT_ADDRESS',
+      ndiFiLending: 'NEXT_PUBLIC_ANVIL_NDI_FI_LENDING_ADDRESS',
+      ndiStaking: 'NEXT_PUBLIC_ANVIL_NDI_STAKING_ADDRESS',
     }),
   }),
 });
@@ -218,11 +231,20 @@ export function loadClientConfig(env) {
     }
     chainIds.add(chainId);
 
+    const rpcUrl = parseRpcUrl(env, keys.rpcUrl);
+    if (name === 'anvil') {
+      if (chainId !== ANVIL_CHAIN_ID) {
+        throw new Error(`${keys.chainId} must be ${ANVIL_CHAIN_ID} for the local anvil network`);
+      }
+      if (rpcUrl !== ANVIL_RPC_URL) {
+        throw new Error(`${keys.rpcUrl} must be ${ANVIL_RPC_URL} for the local anvil network`);
+      }
+    }
+
     const addresses = Object.fromEntries(
       Object.entries(keys.addresses).map(([contract, envKey]) => [contract, parseAddress(env, envKey)]),
     );
 
-    const rpcUrl = parseRpcUrl(env, keys.rpcUrl);
     const explorerUrl = parseOptionalUrl(env, keys.explorerUrl, rpcUrl);
 
     networks[name] = Object.freeze({
@@ -249,6 +271,29 @@ export function loadClientConfig(env) {
   });
 }
 
+let cachedClientConfig = null;
+
+/**
+ * Resolve the public client configuration once from the inlined Next.js
+ * environment. Throws immediately when required variables are missing or
+ * invalid so misconfiguration fails fast.
+ *
+ * @returns {Readonly<ClientConfig>}
+ */
+export function getClientConfig() {
+  if (!cachedClientConfig) {
+    cachedClientConfig = loadClientConfig(readPublicEnvironment());
+  }
+  return cachedClientConfig;
+}
+
+/**
+ * Reset the cached configuration (useful for tests).
+ */
+export function resetClientConfig() {
+  cachedClientConfig = null;
+}
+
 /**
  * Read explicitly referenced public variables so Next.js can inline them in
  * client bundles. Only NEXT_PUBLIC values belong in this module.
@@ -271,6 +316,12 @@ export function readPublicEnvironment() {
     NEXT_PUBLIC_TESTNET_NDI_FI_VAULT_ADDRESS: process.env.NEXT_PUBLIC_TESTNET_NDI_FI_VAULT_ADDRESS,
     NEXT_PUBLIC_TESTNET_NDI_FI_LENDING_ADDRESS: process.env.NEXT_PUBLIC_TESTNET_NDI_FI_LENDING_ADDRESS,
     NEXT_PUBLIC_TESTNET_NDI_STAKING_ADDRESS: process.env.NEXT_PUBLIC_TESTNET_NDI_STAKING_ADDRESS,
+    NEXT_PUBLIC_ANVIL_CHAIN_ID: process.env.NEXT_PUBLIC_ANVIL_CHAIN_ID,
+    NEXT_PUBLIC_ANVIL_RPC_URL: process.env.NEXT_PUBLIC_ANVIL_RPC_URL,
+    NEXT_PUBLIC_ANVIL_NDI_POINT_ADDRESS: process.env.NEXT_PUBLIC_ANVIL_NDI_POINT_ADDRESS,
+    NEXT_PUBLIC_ANVIL_NDI_FI_VAULT_ADDRESS: process.env.NEXT_PUBLIC_ANVIL_NDI_FI_VAULT_ADDRESS,
+    NEXT_PUBLIC_ANVIL_NDI_FI_LENDING_ADDRESS: process.env.NEXT_PUBLIC_ANVIL_NDI_FI_LENDING_ADDRESS,
+    NEXT_PUBLIC_ANVIL_NDI_STAKING_ADDRESS: process.env.NEXT_PUBLIC_ANVIL_NDI_STAKING_ADDRESS,
     NEXT_PUBLIC_STELLAR_PUBLIC_NETWORK: process.env.NEXT_PUBLIC_STELLAR_PUBLIC_NETWORK,
     NEXT_PUBLIC_STELLAR_PUBLIC_SOROBAN_RPC_URL: process.env.NEXT_PUBLIC_STELLAR_PUBLIC_SOROBAN_RPC_URL,
     NEXT_PUBLIC_STELLAR_PUBLIC_NETWORK_PASSPHRASE: process.env.NEXT_PUBLIC_STELLAR_PUBLIC_NETWORK_PASSPHRASE,
