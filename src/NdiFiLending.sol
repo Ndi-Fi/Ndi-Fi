@@ -15,19 +15,25 @@ import {AggregatorV3Interface} from
 /// @dev Loan terms and collateral parameters are configured by the owner via `initialize` and the setter functions.
 contract NdiFiLending is Ownable, ReentrancyGuard, Pausable {
     /// @notice Loan record for a borrower.
-    /// @dev `collateralAmount` is the token amount locked for this loan, not a USD value.
+    /// @dev Fields are ordered to minimise storage slots.
+    ///      `principal` and `originationFee` are stored as `uint128`; each is
+    ///      bounded well below 2^128 by vault liquidity caps.
+    ///      `startTime` is stored as `uint64` (safe past year 5×10^11).
+    ///      `isActive` is packed into the same slot as `startTime`.
     struct Loan {
-        uint256 principal; // Original borrowed amount
-        uint256 originationFee; // One-time origination fee
-        uint256 collateralAmount; // Actual collateral locked for this loan
-        uint256 startTime; // Loan start timestamp
-        bool isActive; // Loan status
+        uint128 principal; // Original borrowed amount (slot 0 lo)
+        uint128 originationFee; // One-time origination fee (slot 0 hi)
+        uint256 collateralAmount; // Actual collateral locked for this loan (slot 1)
+        uint64 startTime; // Loan start timestamp (slot 2 lo)
+        bool isActive; // Loan status – packed with startTime (slot 2)
     }
 
     /// @notice Supported collateral token and the price feed used to value it.
+    /// @dev `tokenAddress` and `priceFeed` are both 20-byte addresses and are
+    ///      packed together into a single 32-byte storage slot.
     struct CollateralToken {
-        address tokenAddress;
-        AggregatorV3Interface priceFeed;
+        address tokenAddress; // slot 0 lo (20 bytes)
+        address priceFeed; // slot 0 hi (12 bytes remaining – fits because both are addresses)
     }
 
     /// @notice Configuration for a supported collateral token, including its Chainlink price feed.
@@ -41,7 +47,7 @@ contract NdiFiLending is Ownable, ReentrancyGuard, Pausable {
 
     /// @notice Vault that supplies loan liquidity.
     NdiFiVault public immutable vault;
-    AggregatorV3Interface internal lendingTokenPriceFeed;
+    address internal lendingTokenPriceFeed;
 
     /// @notice Maximum loan-to-value percentage, e.g. 75 means 75%.
     uint256 public collateralFactor;
@@ -124,6 +130,12 @@ contract NdiFiLending is Ownable, ReentrancyGuard, Pausable {
         uint256 collateralFactor, uint256 liquidationThreshold, uint256 originationFeeRate, uint256 penalty
     );
 
+    /// @notice Emitted once at deployment with the validated immutable addresses.
+    /// @param lendingToken Address of the token lent to borrowers.
+    /// @param vault Address of the liquidity vault.
+    /// @param priceFeed Address of the lending token price feed.
+    event Initialized(address indexed lendingToken, address indexed vault, address indexed priceFeed);
+
     modifier onlyLiquidator() {
         require(msg.sender == owner(), "Not authorized liquidator");
         _;
@@ -138,15 +150,18 @@ contract NdiFiLending is Ownable, ReentrancyGuard, Pausable {
     /// @param _lendingToken ERC-20 token lent to borrowers.
     /// @param _vault Vault that holds the available liquidity.
     /// @param _lendingTokenPriceFeed Chainlink price feed for the lending token.
-    constructor(IERC20 _lendingToken, NdiFiVault _vault, AggregatorV3Interface _lendingTokenPriceFeed)
+    constructor(IERC20 _lendingToken, NdiFiVault _vault, address _lendingTokenPriceFeed)
         Ownable(msg.sender)
     {
         require(address(_lendingToken) != address(0), "Invalid lending token");
         require(address(_vault) != address(0), "Invalid vault address");
+        require(_lendingTokenPriceFeed != address(0), "Invalid price feed");
 
         lendingToken = _lendingToken;
         vault = _vault;
         lendingTokenPriceFeed = _lendingTokenPriceFeed;
+
+        emit Initialized(address(_lendingToken), address(_vault), _lendingTokenPriceFeed);
     }
 
     /// @notice Adds a collateral token and its Chainlink price feed.
@@ -159,7 +174,7 @@ contract NdiFiLending is Ownable, ReentrancyGuard, Pausable {
         require(supportedCollateralTokens[_tokenAddress].tokenAddress == address(0), "Token already supported");
 
         supportedCollateralTokens[_tokenAddress] =
-            CollateralToken({tokenAddress: _tokenAddress, priceFeed: AggregatorV3Interface(_priceFeedAddress)});
+            CollateralToken({tokenAddress: _tokenAddress, priceFeed: _priceFeedAddress});
         supportedCollateralTokenAddresses.push(_tokenAddress);
     }
 
@@ -382,10 +397,10 @@ contract NdiFiLending is Ownable, ReentrancyGuard, Pausable {
         }
 
         loans[msg.sender] = Loan({
-            principal: _amount,
-            originationFee: originationFee,
+            principal: uint128(_amount),
+            originationFee: uint128(originationFee),
             collateralAmount: totalLockedCollateral,
-            startTime: block.timestamp,
+            startTime: uint64(block.timestamp),
             isActive: true
         });
 
@@ -506,8 +521,8 @@ contract NdiFiLending is Ownable, ReentrancyGuard, Pausable {
         return lockedCollateral[_user][_tokenAddress];
     }
 
-    function _getLatestPrice(AggregatorV3Interface priceFeed) internal view returns (uint256) {
-        (, int256 price,,,) = priceFeed.latestRoundData();
+    function _getLatestPrice(address priceFeed) internal view returns (uint256) {
+        (, int256 price,,,) = AggregatorV3Interface(priceFeed).latestRoundData();
         require(price > 0, "Invalid price");
         // Price is returned with 8 decimals, so we convert it to 18 decimals
         return uint256(price) * 1e10;

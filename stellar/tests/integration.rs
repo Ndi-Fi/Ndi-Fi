@@ -359,3 +359,196 @@ fn lending_share_asset_parity_invariant_loop() {
     // Final sanity: the vault's accounting still balances.
     assert!(p.lending.total_assets() >= alice_shares + bob_shares);
 }
+
+// ── Issue #83: multi-depositor and multi-staker scenarios ────────────────────
+
+/// Two independent depositors deposit different amounts, the borrower draws and
+/// repays, and each depositor then withdraws their proportional share of the
+/// accrued yield.
+#[test]
+fn multi_depositor_deposit_borrow_repay_withdraw() {
+    let p = deploy();
+    let alice = Address::generate(&p.e);
+    let bob = Address::generate(&p.e);
+    let desk = Address::generate(&p.e);
+
+    p.usdc_admin.mint(&alice, &(6_000 * UNIT));
+    p.usdc_admin.mint(&bob, &(4_000 * UNIT));
+    p.usdc_admin.mint(&desk, &(5_000 * UNIT));
+
+    // Alice and Bob deposit concurrently.
+    let alice_shares = p.lending.deposit(&(6_000 * UNIT), &alice, &alice, &alice);
+    let bob_shares = p.lending.deposit(&(4_000 * UNIT), &bob, &bob, &bob);
+    assert_eq!(p.lending.total_supply(), alice_shares + bob_shares);
+    assert_eq!(p.lending.total_assets(), 10_000 * UNIT);
+
+    // Desk (borrower) draws 5,000 USDC.
+    p.lending.set_borrower(&Some(desk.clone()));
+    p.lending.borrow(&(5_000 * UNIT));
+    assert_eq!(p.usdc.balance(&desk), 10_000 * UNIT);
+
+    // 5% APR for one year on 5,000 USDC = 250 USDC of interest.
+    advance(&p.e, SECONDS_PER_YEAR);
+    assert_eq!(p.lending.total_debt(), 5_250 * UNIT);
+    p.lending.repay(&desk, &(5_250 * UNIT));
+    assert_eq!(p.lending.total_debt(), 0);
+
+    // Total assets are now 10,250 USDC. Alice holds 60 % of shares, Bob 40 %.
+    let total_assets_after = p.lending.total_assets();
+    assert!((10_250 * UNIT - 1..=10_250 * UNIT).contains(&total_assets_after));
+
+    let alice_assets = p.lending.redeem(&alice_shares, &alice, &alice, &alice);
+    let bob_assets = p.lending.redeem(&bob_shares, &bob, &bob, &bob);
+
+    // Each depositor receives their proportional share of interest (tolerance: 1 stroop).
+    let expected_alice = 10_250 * UNIT * 6 / 10;
+    let expected_bob = 10_250 * UNIT * 4 / 10;
+    assert!((expected_alice - 2..=expected_alice + 2).contains(&alice_assets));
+    assert!((expected_bob - 2..=expected_bob + 2).contains(&bob_assets));
+    assert_eq!(p.lending.total_supply(), 0);
+}
+
+/// Two stakers stake different amounts, time advances, each claims rewards
+/// independently, and then both unstake after the cooldown period.
+#[test]
+fn multi_staker_concurrent_stake_claim_unstake() {
+    let p = deploy();
+    let alice = Address::generate(&p.e);
+    let bob = Address::generate(&p.e);
+
+    p.lp_admin.mint(&alice, &(2_000 * UNIT));
+    p.lp_admin.mint(&bob, &(3_000 * UNIT));
+
+    // Seed the reward pool from the NDI initial supply.
+    p.staking.fund_rewards(&p.owner, &(500_000 * UNIT));
+
+    // Both stake at the same ledger timestamp.
+    p.staking.stake(&alice, &(2_000 * UNIT));
+    p.staking.stake(&bob, &(3_000 * UNIT));
+    assert_eq!(p.staking.total_staked(), 5_000 * UNIT);
+
+    // Advance six months; both have been staking the full period.
+    advance(&p.e, SECONDS_PER_YEAR / 2);
+
+    // Claims are proportional: 20% APR for 0.5 yr on 2,000 and 3,000 respectively.
+    let claimed_alice = p.staking.claim(&alice);
+    let claimed_bob = p.staking.claim(&bob);
+    assert_eq!(claimed_alice, 200 * UNIT); // 20% * 0.5 * 2,000
+    assert_eq!(claimed_bob, 300 * UNIT); // 20% * 0.5 * 3,000
+
+    // Both request unstake and wait out the cooldown.
+    p.staking.request_unstake(&alice);
+    p.staking.request_unstake(&bob);
+    advance(&p.e, COOLDOWN);
+
+    let (a_amount, a_reward) = p.staking.unstake(&alice);
+    let (b_amount, b_reward) = p.staking.unstake(&bob);
+
+    assert_eq!(a_amount, 2_000 * UNIT);
+    assert_eq!(b_amount, 3_000 * UNIT);
+
+    // Each gets residual rewards for the cooldown period after the claim.
+    let total_a = accrued_rewards(2_000 * UNIT, 2_000_000, SECONDS_PER_YEAR / 2 + COOLDOWN)
+        .expect("no overflow");
+    let total_b = accrued_rewards(3_000 * UNIT, 2_000_000, SECONDS_PER_YEAR / 2 + COOLDOWN)
+        .expect("no overflow");
+    assert_eq!(a_reward, total_a - claimed_alice);
+    assert_eq!(b_reward, total_b - claimed_bob);
+
+    assert_eq!(p.staking.total_staked(), 0);
+    assert_eq!(p.lp.balance(&alice), 2_000 * UNIT);
+    assert_eq!(p.lp.balance(&bob), 3_000 * UNIT);
+}
+
+// ── Issue #83: borrow/repay/withdraw integration flow ───────────────────────
+
+/// Full end-to-end flow: depositor supplies liquidity, borrower draws and repays
+/// with accrued interest, and the depositor redeems their shares getting the yield.
+#[test]
+fn borrow_repay_withdraw_integration() {
+    let p = deploy();
+    let lender = Address::generate(&p.e);
+    let borrower = Address::generate(&p.e);
+
+    p.usdc_admin.mint(&lender, &(20_000 * UNIT));
+    p.usdc_admin.mint(&borrower, &(5_000 * UNIT));
+
+    // Lender deposits 20,000 USDC.
+    let shares = p.lending.deposit(&(20_000 * UNIT), &lender, &lender, &lender);
+    assert_eq!(p.lending.total_assets(), 20_000 * UNIT);
+
+    // Borrower draws 10,000 USDC; they already hold 5,000 so they reach 15,000.
+    p.lending.set_borrower(&Some(borrower.clone()));
+    p.lending.borrow(&(10_000 * UNIT));
+    assert_eq!(p.usdc.balance(&borrower), 15_000 * UNIT);
+
+    // 5% APR for 2 years on 10,000 USDC = 1,000 USDC interest.
+    advance(&p.e, SECONDS_PER_YEAR * 2);
+    let debt = p.lending.total_debt();
+    assert_eq!(debt, 11_000 * UNIT);
+    p.lending.repay(&borrower, &debt);
+    assert_eq!(p.lending.total_debt(), 0);
+
+    // Lender redeems all shares; vault has 20,000 principal + 1,000 interest.
+    let assets = p.lending.redeem(&shares, &lender, &lender, &lender);
+    assert!((21_000 * UNIT - 1..=21_000 * UNIT).contains(&assets));
+    assert_eq!(p.lending.total_supply(), 0);
+}
+
+// ── Issue #83: cooldown-unstake and emergency-withdraw scenario ──────────────
+
+/// Verifies that a staker can go through the full cooldown-unstake path:
+/// stake → wait → request → wait for cooldown → unstake.
+#[test]
+fn cooldown_unstake_full_path() {
+    let p = deploy();
+    let carol = Address::generate(&p.e);
+    p.lp_admin.mint(&carol, &(500 * UNIT));
+    p.staking.fund_rewards(&p.owner, &(10_000 * UNIT));
+
+    p.staking.stake(&carol, &(500 * UNIT));
+    assert_eq!(p.staking.total_staked(), 500 * UNIT);
+
+    // 90 days pass and Carol requests unstake before claiming rewards.
+    let stake_duration: u64 = 90 * 24 * 3_600;
+    advance(&p.e, stake_duration);
+    p.staking.request_unstake(&carol);
+
+    // Trying to unstake before the cooldown expires must fail.
+    assert!(p.staking.try_unstake(&carol).is_err());
+
+    // Wait the full cooldown; now unstake succeeds.
+    advance(&p.e, COOLDOWN);
+    let (returned_lp, rewards) = p.staking.unstake(&carol);
+
+    assert_eq!(returned_lp, 500 * UNIT);
+    assert!(rewards > 0, "staker must receive non-zero rewards");
+    assert_eq!(p.lp.balance(&carol), 500 * UNIT);
+    assert_eq!(p.staking.total_staked(), 0);
+}
+
+/// Emergency withdrawal transfers LP tokens back immediately without paying NDI
+/// rewards, even when the NDI token is paused.
+#[test]
+fn emergency_withdraw_skips_reward_payout() {
+    let p = deploy();
+    let dave = Address::generate(&p.e);
+    p.lp_admin.mint(&dave, &(1_000 * UNIT));
+    p.staking.fund_rewards(&p.owner, &(500 * UNIT));
+
+    p.staking.stake(&dave, &(1_000 * UNIT));
+    advance(&p.e, SECONDS_PER_YEAR);
+
+    // Pause NDI so reward transfers would fail.
+    p.ndi.pause(&p.owner);
+    assert!(p.staking.try_claim(&dave).is_err());
+
+    // Emergency withdraw must still succeed: returns LP, no rewards.
+    let returned_lp = p.staking.emergency_withdraw(&dave);
+    assert_eq!(returned_lp, 1_000 * UNIT);
+    assert_eq!(p.lp.balance(&dave), 1_000 * UNIT);
+    // Dave received no NDI rewards.
+    assert_eq!(p.ndi.balance(&dave), 0);
+    assert_eq!(p.staking.total_staked(), 0);
+}
+
