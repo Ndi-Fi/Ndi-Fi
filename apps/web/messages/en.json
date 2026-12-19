@@ -1,0 +1,19 @@
+{
+  "Metadata": {
+    "title": "Ndi-Fi",
+    "description": "Lend, borrow and stake on the Ndi-Fi protocol."
+  },
+  "Nav": {
+    "label": "Main",
+    "home": "Home"
+  },
+  "Home": {
+    "title": "Welcome to Ndi-Fi",
+    "subtitle": "Lend, borrow and stake with transparent on-chain rates.",
+    "connectWallet": "Connect wallet"
+  },
+  "LanguageSwitcher": {
+    "label": "Language",
+    "locale": "{locale, select, en {English} fr {Français} other {Unknown}}"
+  }
+}

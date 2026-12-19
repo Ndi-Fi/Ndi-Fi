@@ -5,6 +5,7 @@ import { ReactNode, useState } from 'react';
 import { WagmiProvider, createConfig, http } from 'wagmi';
 import { mainnet, sepolia, hardhat } from 'wagmi/chains';
 import { createPublicClient } from 'viem';
+import { DEFAULT_GC_TIME, DEFAULT_STALE_TIME } from './query-cache';
 
 /**
  * Supported chains for the NdiFi dApp:
@@ -49,13 +50,19 @@ export const publicClient = createPublicClient({
 
 /**
  * Create a fresh QueryClient. Exported so tests and server code can reuse it.
+ *
+ * On-chain reads are cached for DEFAULT_STALE_TIME and identical in-flight
+ * reads are deduplicated. Use `useCachedReadContract` with a `kind` to pick a
+ * stale time per read (see lib/query-cache.ts).
  */
 export function createQueryClient() {
   return new QueryClient({
     defaultOptions: {
       queries: {
-        staleTime: 30_000,
+        staleTime: DEFAULT_STALE_TIME,
+        gcTime: DEFAULT_GC_TIME,
         refetchOnWindowFocus: false,
+        refetchOnReconnect: true,
         retry: 1,
       },
     },

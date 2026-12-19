@@ -99,13 +99,70 @@ End-to-end tests (Playwright) live in `e2e/` and require a local stack:
 pnpm test:e2e
 ```
 
-The wagmi/viem smoke test connects to a local Anvil node (`http://127.0.0.1:8545`).
-Start one before running it:
+The wagmi/viem smoke test connects to a local Anvil node and is skipped unless
+`ANVIL_RPC_URL` is set:
 
 ```bash
 anvil
-pnpm test -- smoke
+ANVIL_RPC_URL=http://127.0.0.1:8545 pnpm test -- wagmi
 ```
+
+---
+
+## Internationalization
+
+UI strings live in `messages/<locale>.json` and are read with next-intl
+(`useTranslations` in components, `getTranslations` on the server). English
+(`en`) is the default locale and the source catalog; it is served without a
+prefix (`/`), other locales with one (`/fr`). The `LanguageSwitcher` component
+switches locale and keeps the current page.
+
+To add a string, add its key to `messages/en.json` and to every other catalog.
+Keys are type-checked against `en.json`. `npm run i18n:check` (run in CI)
+fails when a catalog is missing a key or has an empty value.
+
+To add a locale, add it to `locales` in `i18n/routing.ts` and add
+`messages/<locale>.json`.
+
+---
+
+## On-chain reads and caching
+
+Reads go through TanStack Query: identical reads made at the same time share
+one RPC request, and results are cached for a stale time that depends on the
+kind of data (`lib/query-cache.ts`).
+
+```ts
+// Balances refetch after 12 s; token metadata is cached forever.
+const { data } = useCachedReadContract({ address, abi, functionName: 'balanceOf', args: [user], kind: 'balance' });
+
+// Refresh a contract's reads after a transaction succeeds.
+const { data: hash, writeContract } = useWriteContract();
+useInvalidateOnTxSuccess({ hash, addresses: [vaultAddress, tokenAddress] });
+
+// Refresh on user action ("Refresh" button).
+const invalidate = useInvalidateContractReads();
+invalidate([vaultAddress]);
+
+// Track the chain block by block where it matters (e.g. health factor).
+useRefetchOnBlock({ addresses: [lendingAddress] });
+```
+
+---
+
+## Formatting
+
+Use `lib/format.ts` for every amount shown to users:
+
+```ts
+formatTokenAmount(1234567890000000000000n, 18);             // "1,234.5679"
+formatTokenAmount(1n, 18, { symbol: 'NDI' });               // "<0.0001 NDI"
+formatUsd(12_345_678);                                      // "$12.35M"
+formatUsd(0.0004);                                          // "<$0.01"
+```
+
+Token amounts are formatted from base units with bigint arithmetic, so no
+precision is lost. Pass the user's locale for local separators.
 
 ---
 
@@ -147,7 +204,12 @@ apps/web/
 ├── lib/                  # Non-React utilities (contract ABIs, formatters, …)
 │   ├── abis/             # JSON ABIs auto-generated from Foundry output
 │   ├── contracts.ts      # Contract addresses + ABI bindings
-│   └── wagmi.ts          # wagmi config, chains, and public client
+│   ├── format.ts         # Token amount and USD formatting
+│   ├── query-cache.ts    # Stale times and cache invalidation for on-chain reads
+│   └── wagmi.tsx         # wagmi config, chains, public client and Providers
+├── i18n/                 # next-intl routing (locales) and request config
+├── messages/             # Message catalogs, one JSON file per locale
+├── middleware.ts         # Locale detection and routing
 ├── e2e/                  # Playwright end-to-end tests
 ├── public/               # Static assets
 ├── tailwind.config.ts    # Tailwind configuration
