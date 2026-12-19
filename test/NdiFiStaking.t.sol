@@ -69,13 +69,13 @@ contract NdiFiStakingTest is Test {
 
     function testStake_BelowMinimumAmount() public {
         vm.prank(staker1);
-        vm.expectRevert("Stake amount invalid");
+        vm.expectRevert(NdiStaking.StakeAmountInvalid.selector);
         stake.stake(5 * 1e18);
     }
 
     function testStake_AboveMaximumAmount() public {
         vm.prank(staker1);
-        vm.expectRevert("Stake amount invalid");
+        vm.expectRevert(NdiStaking.StakeAmountInvalid.selector);
         stake.stake(2000 * 1e18);
     }
 
@@ -84,7 +84,7 @@ contract NdiFiStakingTest is Test {
         stake.stake(100 * 1e18);
 
         vm.prank(staker1);
-        vm.expectRevert("Already staked");
+        vm.expectRevert(NdiStaking.AlreadyStaked.selector);
         stake.stake(50 * 1e18);
     }
 
@@ -172,13 +172,13 @@ contract NdiFiStakingTest is Test {
         stake.stake(100 * 1e18);
 
         vm.prank(staker1);
-        vm.expectRevert("No rewards");
+        vm.expectRevert(NdiStaking.NoRewards.selector);
         stake.claimRewards();
     }
 
     function testClaimRewards_NoActiveStake() public {
         vm.prank(staker1);
-        vm.expectRevert("No active stake");
+        vm.expectRevert(NdiStaking.NoActiveStake.selector);
         stake.claimRewards();
     }
 
@@ -197,7 +197,7 @@ contract NdiFiStakingTest is Test {
 
     function testRequestWithdrawal_NoActiveStake() public {
         vm.prank(staker1);
-        vm.expectRevert("No active stake");
+        vm.expectRevert(NdiStaking.NoActiveStake.selector);
         stake.requestWithdrawal();
     }
 
@@ -209,7 +209,7 @@ contract NdiFiStakingTest is Test {
         stake.requestWithdrawal();
 
         vm.prank(staker1);
-        vm.expectRevert("Already requested");
+        vm.expectRevert(NdiStaking.WithdrawalAlreadyRequested.selector);
         stake.requestWithdrawal();
     }
 
@@ -261,7 +261,7 @@ contract NdiFiStakingTest is Test {
         vm.warp(block.timestamp + WITHDRAW_WAIT - 1 hours);
 
         vm.prank(staker1);
-        vm.expectRevert("Too early");
+        vm.expectRevert(NdiStaking.WithdrawalTooEarly.selector);
         stake.executeWithdrawal();
     }
 
@@ -270,7 +270,7 @@ contract NdiFiStakingTest is Test {
         stake.stake(100 * 1e18);
 
         vm.prank(staker1);
-        vm.expectRevert("No withdrawal requested");
+        vm.expectRevert(NdiStaking.NoWithdrawalRequested.selector);
         stake.executeWithdrawal();
     }
 
@@ -341,7 +341,7 @@ contract NdiFiStakingTest is Test {
 
     function testSkimProfits_NoProfits() public {
         vm.prank(owner);
-        vm.expectRevert("No profits");
+        vm.expectRevert(NdiStaking.NoProfits.selector);
         stake.skimProfits(owner);
     }
 
@@ -423,7 +423,7 @@ contract NdiFiStakingTest is Test {
 
     function testZeroAddressProtection() public {
         vm.prank(staker1);
-        vm.expectRevert("Stake amount invalid");
+        vm.expectRevert(NdiStaking.StakeAmountInvalid.selector);
         stake.stake(0);
     }
 
@@ -480,5 +480,154 @@ contract NdiFiStakingTest is Test {
         stake.executeWithdrawal();
 
         assertEq(vault.balanceOf(address(stake)), 0);
+    }
+
+    // -------------------------------------------------------------------------
+    // Constructor validation tests (issue #64)
+    // -------------------------------------------------------------------------
+
+    function testConstructor_RejectsZeroStakeToken() public {
+        vm.expectRevert(NdiStaking.InvalidAddress.selector);
+        new NdiStaking(address(0), address(rewardToken), address(vault), owner, APY, MIN_STAKE, MAX_STAKE, MIN_DURATION);
+    }
+
+    function testConstructor_RejectsZeroRewardToken() public {
+        vm.expectRevert(NdiStaking.InvalidAddress.selector);
+        new NdiStaking(address(stakeToken), address(0), address(vault), owner, APY, MIN_STAKE, MAX_STAKE, MIN_DURATION);
+    }
+
+    function testConstructor_RejectsZeroVault() public {
+        vm.expectRevert(NdiStaking.InvalidAddress.selector);
+        new NdiStaking(address(stakeToken), address(rewardToken), address(0), owner, APY, MIN_STAKE, MAX_STAKE, MIN_DURATION);
+    }
+
+    function testConstructor_RejectsZeroOwner() public {
+        vm.expectRevert(NdiStaking.InvalidAddress.selector);
+        new NdiStaking(address(stakeToken), address(rewardToken), address(vault), address(0), APY, MIN_STAKE, MAX_STAKE, MIN_DURATION);
+    }
+
+    function testConstructor_RejectsZeroApy() public {
+        vm.expectRevert(NdiStaking.InvalidApy.selector);
+        new NdiStaking(address(stakeToken), address(rewardToken), address(vault), owner, 0, MIN_STAKE, MAX_STAKE, MIN_DURATION);
+    }
+
+    function testConstructor_RejectsMinExceedsMax() public {
+        vm.expectRevert(NdiStaking.InvalidStakeBounds.selector);
+        new NdiStaking(address(stakeToken), address(rewardToken), address(vault), owner, APY, MAX_STAKE + 1, MAX_STAKE, MIN_DURATION);
+    }
+
+    function testConstructor_RejectsVaultAssetMismatch() public {
+        MockERC20 wrongToken = new MockERC20("Wrong", "WRG");
+        vm.expectRevert(NdiStaking.VaultAssetMismatch.selector);
+        new NdiStaking(address(wrongToken), address(rewardToken), address(vault), owner, APY, MIN_STAKE, MAX_STAKE, MIN_DURATION);
+    }
+
+    function testConstructor_EmitsStakingInitialized() public {
+        vm.expectEmit(true, true, true, true);
+        emit NdiStaking.StakingInitialized(
+            address(stakeToken),
+            address(rewardToken),
+            address(vault),
+            APY,
+            MIN_STAKE,
+            MAX_STAKE,
+            MIN_DURATION
+        );
+        new NdiStaking(address(stakeToken), address(rewardToken), address(vault), owner, APY, MIN_STAKE, MAX_STAKE, MIN_DURATION);
+    }
+
+    // -------------------------------------------------------------------------
+    // Two-step ownership tests (issue #58)
+    // -------------------------------------------------------------------------
+
+    function testProposeOwner_SuccessAndEvent() public {
+        address newOwner = makeAddr("newOwner");
+        vm.prank(owner);
+        vm.expectEmit(true, true, false, false);
+        emit NdiStaking.OwnershipTransferStarted(owner, newOwner);
+        stake.proposeOwner(newOwner);
+
+        assertEq(stake.pendingOwner(), newOwner);
+    }
+
+    function testAcceptOwnership_SuccessAndEvent() public {
+        address newOwner = makeAddr("newOwner");
+        vm.prank(owner);
+        stake.proposeOwner(newOwner);
+
+        vm.prank(newOwner);
+        vm.expectEmit(true, true, false, false);
+        emit NdiStaking.OwnershipTransferred2Step(owner, newOwner);
+        stake.acceptOwnership();
+
+        assertEq(stake.owner(), newOwner);
+        assertEq(stake.pendingOwner(), address(0));
+    }
+
+    function testAcceptOwnership_RevertsIfNotPending() public {
+        address newOwner = makeAddr("newOwner");
+        vm.prank(owner);
+        stake.proposeOwner(newOwner);
+
+        vm.prank(attacker);
+        vm.expectRevert(NdiStaking.NotPendingOwner.selector);
+        stake.acceptOwnership();
+    }
+
+    function testRevokeOwnershipProposal_SuccessAndEvent() public {
+        address newOwner = makeAddr("newOwner");
+        vm.prank(owner);
+        stake.proposeOwner(newOwner);
+
+        vm.prank(owner);
+        vm.expectEmit(true, false, false, false);
+        emit NdiStaking.OwnershipTransferRevoked(newOwner);
+        stake.revokeOwnershipProposal();
+
+        assertEq(stake.pendingOwner(), address(0));
+    }
+
+    function testRevokeOwnershipProposal_RevertsWhenNoPending() public {
+        vm.prank(owner);
+        vm.expectRevert(NdiStaking.NoPendingProposal.selector);
+        stake.revokeOwnershipProposal();
+    }
+
+    function testProposeOwner_RevertsZeroAddress() public {
+        vm.prank(owner);
+        vm.expectRevert(NdiStaking.InvalidAddress.selector);
+        stake.proposeOwner(address(0));
+    }
+
+    // -------------------------------------------------------------------------
+    // New event emission tests (issue #62)
+    // -------------------------------------------------------------------------
+
+    function testStake_EmitsStakedEvent() public {
+        vm.prank(staker1);
+        vm.expectEmit(true, false, false, true);
+        emit NdiStaking.Staked(staker1, 100 * 1e18);
+        stake.stake(100 * 1e18);
+    }
+
+    function testClaimRewards_EmitsRewardClaimedEvent() public {
+        vm.prank(staker1);
+        stake.stake(100 * 1e18);
+        vm.warp(block.timestamp + 365 days);
+
+        vm.prank(staker1);
+        vm.expectEmit(true, false, false, false);
+        emit NdiStaking.RewardClaimed(staker1, 0); // amount checked loosely
+        stake.claimRewards();
+    }
+
+    function testRequestWithdrawal_EmitsEvent() public {
+        vm.prank(staker1);
+        stake.stake(100 * 1e18);
+
+        vm.prank(staker1);
+        vm.expectEmit(true, false, false, true);
+        emit NdiStaking.WithdrawalRequested(staker1, 100 * 1e18);
+        stake.requestWithdrawal();
     }
 }

@@ -3,7 +3,10 @@ pragma solidity ^0.8.20;
 
 import {Test, console} from "forge-std/Test.sol";
 import {NdiFiLending} from "../src/NdiFiLending.sol";
+import {NdiFiVault} from "../src/NdiFiVault.sol";
 import {ERC20} from "lib/openzeppelin-contracts/contracts/token/ERC20/ERC20.sol";
+import {AggregatorV3Interface} from
+    "lib/chainlink-brownie-contracts/contracts/src/v0.8/shared/interfaces/AggregatorV3Interface.sol";
 
 // Simple mintable ERC20
 contract MockERC20 is ERC20 {
@@ -14,9 +17,255 @@ contract MockERC20 is ERC20 {
     }
 }
 
+/// @dev Minimal Chainlink price feed mock returning a fixed price.
+contract MockPriceFeed is AggregatorV3Interface {
+    int256 public answer;
+    uint8 public constant override decimals = 8;
+
+    constructor(int256 _answer) {
+        answer = _answer;
+    }
+
+    function latestRoundData()
+        external
+        view
+        override
+        returns (uint80, int256, uint256, uint256, uint80)
+    {
+        return (1, answer, block.timestamp, block.timestamp, 1);
+    }
+
+    function getRoundData(uint80) external pure override returns (uint80, int256, uint256, uint256, uint80) {
+        return (0, 0, 0, 0, 0);
+    }
+
+    function description() external pure override returns (string memory) { return "mock"; }
+    function version() external pure override returns (uint256) { return 1; }
+}
+
 contract NdiFiLendingTest is Test {
+    NdiFiLending public lending;
+    NdiFiVault public vault;
+    MockERC20 public token;
+    MockPriceFeed public tokenFeed;
+    MockPriceFeed public collateralFeed;
+
+    address public owner = makeAddr("owner");
+    address public borrower = makeAddr("borrower");
+    address public attacker = makeAddr("attacker");
+    address public proposedOwner = makeAddr("proposedOwner");
+
+    // $1 USD price (8 decimals)
+    int256 constant PRICE_1_USD = 1e8;
+
+    function setUp() public {
+        token = new MockERC20();
+        tokenFeed = new MockPriceFeed(PRICE_1_USD);
+        collateralFeed = new MockPriceFeed(PRICE_1_USD);
+
+        vm.prank(owner);
+        vault = new NdiFiVault(address(token), owner);
+
+        lending = new NdiFiLending(token, vault, tokenFeed);
+
+        // Set up vault and lending linkage
+        vm.prank(owner);
+        vault.setAuthorizedLendingContract(address(lending));
+
+        // Initialize lending market
+        lending.initialize(75, 85, 100, 500); // 75% LTV, 85% threshold, 1% fee, 5% penalty
+
+        // Add collateral token
+        lending.addCollateralToken(address(token), address(collateralFeed));
+
+        // Fund vault with lending liquidity
+        token.mint(owner, 1_000_000 * 1e18);
+        vm.prank(owner);
+        token.approve(address(vault), type(uint256).max);
+        vm.prank(owner);
+        vault.deposit(500_000 * 1e18, owner);
+    }
+
+    // -------------------------------------------------------------------------
+    // Custom error tests (issue #61)
+    // -------------------------------------------------------------------------
+
     function test_NdiFiLending() public pure {
         assertTrue(true, "NdiFiLending contract test placeholder");
+    }
+
+    function testInitialize_RevertsWhenAlreadyInitialized() public {
+        vm.expectRevert(NdiFiLending.AlreadyInitialized.selector);
+        lending.initialize(75, 85, 100, 500);
+    }
+
+    function testInitialize_RevertsOnInvalidCollateralFactor() public {
+        NdiFiLending fresh = new NdiFiLending(token, vault, tokenFeed);
+        vm.expectRevert(NdiFiLending.InvalidCollateralFactor.selector);
+        fresh.initialize(0, 85, 100, 500);
+    }
+
+    function testInitialize_RevertsOnInvalidLiquidationThreshold() public {
+        NdiFiLending fresh = new NdiFiLending(token, vault, tokenFeed);
+        vm.expectRevert(NdiFiLending.InvalidLiquidationThreshold.selector);
+        fresh.initialize(75, 70, 100, 500); // threshold < factor
+    }
+
+    function testInitialize_RevertsOnOriginationFeeTooHigh() public {
+        NdiFiLending fresh = new NdiFiLending(token, vault, tokenFeed);
+        vm.expectRevert(NdiFiLending.OriginationFeeRateTooHigh.selector);
+        fresh.initialize(75, 85, 1001, 500);
+    }
+
+    function testInitialize_RevertsOnPenaltyTooHigh() public {
+        NdiFiLending fresh = new NdiFiLending(token, vault, tokenFeed);
+        vm.expectRevert(NdiFiLending.LiquidationPenaltyTooHigh.selector);
+        fresh.initialize(75, 85, 100, 2001);
+    }
+
+    function testAddCollateralToken_RevertsZeroToken() public {
+        vm.expectRevert(NdiFiLending.InvalidAddress.selector);
+        lending.addCollateralToken(address(0), address(collateralFeed));
+    }
+
+    function testAddCollateralToken_RevertsDuplicateToken() public {
+        vm.expectRevert(NdiFiLending.TokenAlreadySupported.selector);
+        lending.addCollateralToken(address(token), address(collateralFeed));
+    }
+
+    function testRemoveCollateralToken_RevertsUnsupported() public {
+        vm.expectRevert(NdiFiLending.TokenNotSupported.selector);
+        lending.removeCollateralToken(makeAddr("unknown"));
+    }
+
+    function testDepositCollateral_RevertsAmountZero() public {
+        vm.prank(borrower);
+        vm.expectRevert(NdiFiLending.AmountZero.selector);
+        lending.depositCollateral(address(token), 0);
+    }
+
+    function testDepositCollateral_RevertsUnsupportedToken() public {
+        vm.prank(borrower);
+        vm.expectRevert(NdiFiLending.TokenNotSupported.selector);
+        lending.depositCollateral(makeAddr("unknown"), 100 * 1e18);
+    }
+
+    function testWithdrawCollateral_RevertsInsufficientBalance() public {
+        vm.prank(borrower);
+        vm.expectRevert(NdiFiLending.InsufficientCollateral.selector);
+        lending.withdrawCollateral(address(token), 100 * 1e18);
+    }
+
+    function testTakeLoan_RevertsNoCollateral() public {
+        vm.prank(borrower);
+        vm.expectRevert(NdiFiLending.NoCollateralDeposited.selector);
+        lending.takeLoan(100 * 1e18);
+    }
+
+    function testRepayLoan_RevertsNoActiveLoan() public {
+        vm.prank(borrower);
+        vm.expectRevert(NdiFiLending.NoActiveLoan.selector);
+        lending.repayLoan(100 * 1e18);
+    }
+
+    // -------------------------------------------------------------------------
+    // New event tests (issue #62)
+    // -------------------------------------------------------------------------
+
+    function testSetCollateralFactor_EmitsEvent() public {
+        vm.expectEmit(false, false, false, true);
+        emit NdiFiLending.CollateralFactorUpdated(75, 70);
+        lending.setCollateralFactor(70);
+    }
+
+    function testSetLiquidationThreshold_EmitsEvent() public {
+        vm.expectEmit(false, false, false, true);
+        emit NdiFiLending.LiquidationThresholdUpdated(85, 90);
+        lending.setLiquidationThreshold(90);
+    }
+
+    function testSetLiquidationPenalty_EmitsEvent() public {
+        vm.expectEmit(false, false, false, true);
+        emit NdiFiLending.LiquidationPenaltyUpdated(500, 300);
+        lending.setLiquidationPenalty(300);
+    }
+
+    function testPause_EmitsMarketPausedEvent() public {
+        vm.expectEmit(true, false, false, false);
+        emit NdiFiLending.MarketPaused(address(this));
+        lending.pause();
+    }
+
+    function testUnpause_EmitsMarketUnpausedEvent() public {
+        lending.pause();
+        vm.expectEmit(true, false, false, false);
+        emit NdiFiLending.MarketUnpaused(address(this));
+        lending.unpause();
+    }
+
+    function testAddCollateralToken_EmitsEvent() public {
+        MockERC20 newToken = new MockERC20();
+        vm.expectEmit(true, true, false, false);
+        emit NdiFiLending.CollateralTokenAdded(address(newToken), address(collateralFeed));
+        lending.addCollateralToken(address(newToken), address(collateralFeed));
+    }
+
+    function testRemoveCollateralToken_EmitsEvent() public {
+        vm.expectEmit(true, false, false, false);
+        emit NdiFiLending.CollateralTokenRemoved(address(token));
+        lending.removeCollateralToken(address(token));
+    }
+
+    // -------------------------------------------------------------------------
+    // Two-step ownership tests (issue #58)
+    // -------------------------------------------------------------------------
+
+    function testProposeOwner_SuccessAndEvent() public {
+        vm.expectEmit(true, true, false, false);
+        emit NdiFiLending.OwnershipTransferStarted(address(this), proposedOwner);
+        lending.proposeOwner(proposedOwner);
+
+        assertEq(lending.pendingOwner(), proposedOwner);
+    }
+
+    function testAcceptOwnership_SuccessAndEvent() public {
+        lending.proposeOwner(proposedOwner);
+
+        vm.prank(proposedOwner);
+        vm.expectEmit(true, true, false, false);
+        emit NdiFiLending.OwnershipTransferred2Step(address(this), proposedOwner);
+        lending.acceptOwnership();
+
+        assertEq(lending.owner(), proposedOwner);
+        assertEq(lending.pendingOwner(), address(0));
+    }
+
+    function testAcceptOwnership_RevertsIfNotPending() public {
+        lending.proposeOwner(proposedOwner);
+
+        vm.prank(attacker);
+        vm.expectRevert(NdiFiLending.NotPendingOwner.selector);
+        lending.acceptOwnership();
+    }
+
+    function testRevokeOwnershipProposal_SuccessAndEvent() public {
+        lending.proposeOwner(proposedOwner);
+
+        vm.expectEmit(true, false, false, false);
+        emit NdiFiLending.OwnershipTransferRevoked(proposedOwner);
+        lending.revokeOwnershipProposal();
+
+        assertEq(lending.pendingOwner(), address(0));
+    }
+
+    function testRevokeOwnershipProposal_RevertsWhenNoPending() public {
+        vm.expectRevert(NdiFiLending.NoPendingProposal.selector);
+        lending.revokeOwnershipProposal();
+    }
+
+    function testProposeOwner_RevertsZeroAddress() public {
+        vm.expectRevert(NdiFiLending.InvalidAddress.selector);
+        lending.proposeOwner(address(0));
     }
 }
 
