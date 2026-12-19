@@ -1,0 +1,262 @@
+/*
+ * ndi-nav.css — Responsive, mobile-first navigation bar.
+ *
+ * Mobile (< 48 rem): collapsible vertical menu behind a hamburger toggle.
+ * Desktop (≥ 48 rem): horizontal inline nav.
+ *
+ * All interactive targets meet the 44 × 44 px minimum recommended by WCAG 2.5.5.
+ * The CSS uses design tokens from tokens.css when available, with safe fallbacks.
+ *
+ * Usage:
+ *   <link rel="stylesheet" href="./design-tokens/tokens.css">
+ *   <link rel="stylesheet" href="./components/nav/ndi-nav.css">
+ *   <ndi-nav> (see ndi-nav.js for the custom element) </ndi-nav>
+ */
+
+/* ── Tokens (fallbacks for standalone use) ───────────────────────────────── */
+:root {
+  --ndi-nav-bg: var(--ndi-color-surface, #ffffff);
+  --ndi-nav-fg: var(--ndi-color-foreground, #1b2230);
+  --ndi-nav-muted: var(--ndi-color-muted, #4c566a);
+  --ndi-nav-border: var(--ndi-color-border, #d8dee9);
+  --ndi-nav-accent: var(--ndi-color-primary, #3457d5);
+  --ndi-nav-accent-soft: var(--ndi-color-primary-soft, #eef2ff);
+  --ndi-nav-radius: 6px;
+  --ndi-nav-height: 3.5rem; /* 56 px */
+  --ndi-nav-max-width: 72rem;
+  --ndi-nav-z: 100;
+  /* Touch-friendly target size: ≥ 44 px per WCAG 2.5.5 */
+  --ndi-nav-tap-target: 2.75rem; /* 44 px */
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --ndi-nav-bg: var(--ndi-color-surface, #141a26);
+    --ndi-nav-fg: var(--ndi-color-foreground, #f1f5f9);
+    --ndi-nav-muted: var(--ndi-color-muted, #b8c2d4);
+    --ndi-nav-border: var(--ndi-color-border, #3a465c);
+    --ndi-nav-accent: var(--ndi-color-primary, #7c93f5);
+    --ndi-nav-accent-soft: var(--ndi-color-primary-soft, #1e2a49);
+  }
+}
+
+/* ── Reset ────────────────────────────────────────────────────────────────── */
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+/* ── Bar ──────────────────────────────────────────────────────────────────── */
+.ndi-nav {
+  background: var(--ndi-nav-bg);
+  border-bottom: 1px solid var(--ndi-nav-border);
+  position: sticky;
+  top: 0;
+  z-index: var(--ndi-nav-z);
+  /* Respect notch/safe areas on iOS */
+  padding-left: env(safe-area-inset-left, 0);
+  padding-right: env(safe-area-inset-right, 0);
+}
+
+.ndi-nav__inner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  height: var(--ndi-nav-height);
+  width: min(var(--ndi-nav-max-width), 100%);
+  margin-inline: auto;
+  padding-inline: clamp(1rem, 4vw, 2rem);
+}
+
+/* ── Brand / logo ─────────────────────────────────────────────────────────── */
+.ndi-nav__brand {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+  font-size: 1.125rem;
+  font-weight: 700;
+  color: var(--ndi-nav-fg);
+  text-decoration: none;
+  flex: none;
+  /* Tap target ≥ 44 px */
+  min-height: var(--ndi-nav-tap-target);
+}
+
+.ndi-nav__brand:focus-visible {
+  outline: 2px solid var(--ndi-nav-accent);
+  outline-offset: 3px;
+  border-radius: var(--ndi-nav-radius);
+}
+
+/* ── Desktop links (hidden on mobile) ────────────────────────────────────── */
+.ndi-nav__links {
+  display: none;
+  align-items: center;
+  gap: 0.25rem;
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.ndi-nav__link {
+  display: inline-flex;
+  align-items: center;
+  min-height: var(--ndi-nav-tap-target);
+  padding: 0 0.75rem;
+  color: var(--ndi-nav-muted);
+  font-size: 0.9375rem;
+  text-decoration: none;
+  border-radius: var(--ndi-nav-radius);
+  transition: color 120ms ease, background 120ms ease;
+  white-space: nowrap;
+}
+
+.ndi-nav__link:hover {
+  color: var(--ndi-nav-fg);
+  background: var(--ndi-nav-accent-soft);
+}
+
+.ndi-nav__link[aria-current="page"] {
+  color: var(--ndi-nav-accent);
+  font-weight: 600;
+}
+
+.ndi-nav__link:focus-visible {
+  outline: 2px solid var(--ndi-nav-accent);
+  outline-offset: 2px;
+}
+
+/* ── Hamburger toggle (visible on mobile only) ────────────────────────────── */
+.ndi-nav__toggle {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  /* Touch target */
+  min-width: var(--ndi-nav-tap-target);
+  min-height: var(--ndi-nav-tap-target);
+  padding: 0;
+  border: none;
+  border-radius: var(--ndi-nav-radius);
+  background: transparent;
+  color: var(--ndi-nav-fg);
+  cursor: pointer;
+  transition: background 120ms ease;
+  flex: none;
+}
+
+.ndi-nav__toggle:hover {
+  background: var(--ndi-nav-accent-soft);
+}
+
+.ndi-nav__toggle:focus-visible {
+  outline: 2px solid var(--ndi-nav-accent);
+  outline-offset: 2px;
+}
+
+/* Animated hamburger lines */
+.ndi-nav__toggle-icon {
+  display: block;
+  width: 1.25rem;
+  height: 1rem;
+  position: relative;
+  pointer-events: none;
+}
+
+.ndi-nav__toggle-icon span {
+  display: block;
+  position: absolute;
+  left: 0;
+  right: 0;
+  height: 2px;
+  border-radius: 2px;
+  background: currentColor;
+  transition: transform 220ms ease, opacity 160ms ease, top 220ms ease;
+}
+
+.ndi-nav__toggle-icon span:nth-child(1) { top: 0; }
+.ndi-nav__toggle-icon span:nth-child(2) { top: calc(50% - 1px); }
+.ndi-nav__toggle-icon span:nth-child(3) { top: calc(100% - 2px); }
+
+/* Open state: rotate to ×  */
+[aria-expanded="true"] .ndi-nav__toggle-icon span:nth-child(1) {
+  top: calc(50% - 1px);
+  transform: rotate(45deg);
+}
+[aria-expanded="true"] .ndi-nav__toggle-icon span:nth-child(2) {
+  opacity: 0;
+}
+[aria-expanded="true"] .ndi-nav__toggle-icon span:nth-child(3) {
+  top: calc(50% - 1px);
+  transform: rotate(-45deg);
+}
+
+/* ── Mobile drawer ────────────────────────────────────────────────────────── */
+.ndi-nav__drawer {
+  display: none;
+  flex-direction: column;
+  gap: 0.25rem;
+  padding: 0.75rem clamp(1rem, 4vw, 2rem);
+  padding-bottom: calc(0.75rem + env(safe-area-inset-bottom, 0));
+  border-top: 1px solid var(--ndi-nav-border);
+  background: var(--ndi-nav-bg);
+  list-style: none;
+  margin: 0;
+}
+
+.ndi-nav__drawer[aria-hidden="false"] {
+  display: flex;
+}
+
+.ndi-nav__drawer .ndi-nav__link {
+  display: flex;
+  width: 100%;
+  min-height: var(--ndi-nav-tap-target);
+  padding: 0 0.875rem;
+  border-radius: var(--ndi-nav-radius);
+  font-size: 1rem;
+}
+
+/* ── Desktop breakpoint (≥ 48 rem / 768 px) ──────────────────────────────── */
+@media (min-width: 48rem) {
+  .ndi-nav__links {
+    display: flex;
+  }
+
+  .ndi-nav__toggle {
+    display: none;
+  }
+
+  /* Drawer is irrelevant on desktop — keep it out of the layout */
+  .ndi-nav__drawer {
+    display: none !important;
+  }
+}
+
+/* ── Reduced motion ───────────────────────────────────────────────────────── */
+@media (prefers-reduced-motion: reduce) {
+  .ndi-nav__toggle-icon span,
+  .ndi-nav__link {
+    transition: none;
+  }
+}
+
+/* ── High-contrast ────────────────────────────────────────────────────────── */
+@media (prefers-contrast: more) {
+  .ndi-nav {
+    --ndi-nav-border: currentColor;
+  }
+
+  .ndi-nav__link[aria-current="page"] {
+    text-decoration: underline;
+    text-underline-offset: 3px;
+  }
+}
+
+/* ── Forced colors (Windows HCM) ──────────────────────────────────────────── */
+@media (forced-colors: active) {
+  .ndi-nav__toggle-icon span {
+    background: ButtonText;
+  }
+}

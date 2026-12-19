@@ -1,0 +1,255 @@
+/*
+ * responsive.css — Mobile-first layout utilities for Ndi-Fi dApp pages.
+ *
+ * Provides a 12-column grid, breakpoint-aware spacing helpers, and
+ * component-level responsive overrides that apply across the dApp.
+ *
+ * Strategy: every layout rule starts mobile-first (no media query), then
+ * expands outward at the standard breakpoints:
+ *
+ *   sm  ≥ 480 px  (large phones, landscape)
+ *   md  ≥ 768 px  (tablets, desktop)
+ *   lg  ≥ 1024 px (desktop)
+ *   xl  ≥ 1280 px (wide desktop)
+ *
+ * Usage: link this file after design-tokens/tokens.css.
+ *
+ *   <link rel="stylesheet" href="./design-tokens/tokens.css">
+ *   <link rel="stylesheet" href="./responsive.css">
+ */
+
+/* ── Box-sizing reset ─────────────────────────────────────────────────────── */
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+/* ── Design tokens (fallbacks) ───────────────────────────────────────────── */
+:root {
+  --ndi-layout-max-width: 72rem;
+  --ndi-layout-gutter: clamp(1rem, 4vw, 2rem);
+  --ndi-layout-gap: clamp(0.75rem, 2vw, 1.25rem);
+
+  /* Touch target minimum (WCAG 2.5.5) */
+  --ndi-min-tap: 2.75rem; /* 44 px at 16 px root */
+}
+
+/* ── Page shell ──────────────────────────────────────────────────────────── */
+.ndi-page {
+  min-height: 100dvh;
+  display: flex;
+  flex-direction: column;
+  background: var(--ndi-color-background, #f6f8fc);
+  color: var(--ndi-color-foreground, #1b2230);
+  font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+}
+
+@media (prefers-color-scheme: dark) {
+  .ndi-page {
+    background: var(--ndi-color-background, #0d121c);
+    color: var(--ndi-color-foreground, #f1f5f9);
+  }
+}
+
+/* ── Centred content wrapper ─────────────────────────────────────────────── */
+.ndi-container {
+  width: 100%;
+  max-width: var(--ndi-layout-max-width);
+  margin-inline: auto;
+  padding-inline: var(--ndi-layout-gutter);
+}
+
+/* ── Grid system ─────────────────────────────────────────────────────────── */
+/*
+ * .ndi-grid wraps a 12-column grid. Columns are assigned with utility classes
+ * or via CSS custom properties on individual cells.
+ *
+ *   <div class="ndi-grid">
+ *     <div class="ndi-col-12 ndi-col-md-8">main</div>
+ *     <div class="ndi-col-12 ndi-col-md-4">aside</div>
+ *   </div>
+ */
+.ndi-grid {
+  display: grid;
+  grid-template-columns: repeat(12, minmax(0, 1fr));
+  gap: var(--ndi-layout-gap);
+}
+
+/* Full width on mobile by default */
+.ndi-col-1  { grid-column: span 1; }
+.ndi-col-2  { grid-column: span 2; }
+.ndi-col-3  { grid-column: span 3; }
+.ndi-col-4  { grid-column: span 4; }
+.ndi-col-5  { grid-column: span 5; }
+.ndi-col-6  { grid-column: span 6; }
+.ndi-col-7  { grid-column: span 7; }
+.ndi-col-8  { grid-column: span 8; }
+.ndi-col-9  { grid-column: span 9; }
+.ndi-col-10 { grid-column: span 10; }
+.ndi-col-11 { grid-column: span 11; }
+.ndi-col-12 { grid-column: span 12; }
+
+/* sm ≥ 480 px */
+@media (min-width: 30rem) {
+  .ndi-col-sm-1  { grid-column: span 1; }
+  .ndi-col-sm-2  { grid-column: span 2; }
+  .ndi-col-sm-3  { grid-column: span 3; }
+  .ndi-col-sm-4  { grid-column: span 4; }
+  .ndi-col-sm-5  { grid-column: span 5; }
+  .ndi-col-sm-6  { grid-column: span 6; }
+  .ndi-col-sm-7  { grid-column: span 7; }
+  .ndi-col-sm-8  { grid-column: span 8; }
+  .ndi-col-sm-9  { grid-column: span 9; }
+  .ndi-col-sm-10 { grid-column: span 10; }
+  .ndi-col-sm-11 { grid-column: span 11; }
+  .ndi-col-sm-12 { grid-column: span 12; }
+}
+
+/* md ≥ 768 px */
+@media (min-width: 48rem) {
+  .ndi-col-md-1  { grid-column: span 1; }
+  .ndi-col-md-2  { grid-column: span 2; }
+  .ndi-col-md-3  { grid-column: span 3; }
+  .ndi-col-md-4  { grid-column: span 4; }
+  .ndi-col-md-5  { grid-column: span 5; }
+  .ndi-col-md-6  { grid-column: span 6; }
+  .ndi-col-md-7  { grid-column: span 7; }
+  .ndi-col-md-8  { grid-column: span 8; }
+  .ndi-col-md-9  { grid-column: span 9; }
+  .ndi-col-md-10 { grid-column: span 10; }
+  .ndi-col-md-11 { grid-column: span 11; }
+  .ndi-col-md-12 { grid-column: span 12; }
+}
+
+/* lg ≥ 1024 px */
+@media (min-width: 64rem) {
+  .ndi-col-lg-1  { grid-column: span 1; }
+  .ndi-col-lg-2  { grid-column: span 2; }
+  .ndi-col-lg-3  { grid-column: span 3; }
+  .ndi-col-lg-4  { grid-column: span 4; }
+  .ndi-col-lg-5  { grid-column: span 5; }
+  .ndi-col-lg-6  { grid-column: span 6; }
+  .ndi-col-lg-7  { grid-column: span 7; }
+  .ndi-col-lg-8  { grid-column: span 8; }
+  .ndi-col-lg-9  { grid-column: span 9; }
+  .ndi-col-lg-10 { grid-column: span 10; }
+  .ndi-col-lg-11 { grid-column: span 11; }
+  .ndi-col-lg-12 { grid-column: span 12; }
+}
+
+/* ── Responsive card grid ─────────────────────────────────────────────────── */
+/*
+ * Auto-fit card grid: 1 column on mobile, 2 at sm, 3+ at lg.
+ *
+ *   <div class="ndi-card-grid">
+ *     <ndi-card>…</ndi-card>
+ *   </div>
+ */
+.ndi-card-grid {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: var(--ndi-layout-gap);
+}
+
+@media (min-width: 30rem) {
+  .ndi-card-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (min-width: 64rem) {
+  .ndi-card-grid {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+
+@media (min-width: 80rem) {
+  .ndi-card-grid {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+}
+
+/* ── Bottom-sheet modal on mobile ─────────────────────────────────────────── */
+/*
+ * When <ndi-modal sheet> is used, the CSS positions the dialog at the bottom
+ * of the viewport on mobile and centres it on desktop.
+ */
+ndi-modal[sheet]::part(dialog) {
+  /* Mobile: attach to bottom, full width */
+  position: fixed;
+  inset: auto 0 0 0;
+  margin: 0;
+  max-width: 100%;
+  border-radius: 1rem 1rem 0 0;
+  /* Slide up */
+  transform: translateY(0);
+  /* Bottom safe area */
+  padding-bottom: calc(1.5rem + env(safe-area-inset-bottom, 0));
+}
+
+@media (min-width: 48rem) {
+  ndi-modal[sheet]::part(dialog) {
+    /* Desktop: centred dialog, restore normal radius */
+    position: fixed;
+    inset: 50% auto auto 50%;
+    transform: translate(-50%, -50%);
+    max-width: 32rem;
+    border-radius: 1rem;
+    padding-bottom: 1.5rem;
+  }
+}
+
+/* ── Touch-friendly interactive elements ──────────────────────────────────── */
+/*
+ * Enforce a minimum 44 × 44 px tap area on interactive elements across the
+ * dApp. Where the visual size cannot be enlarged, use padding to expand the
+ * hit area without changing the layout.
+ */
+a[href],
+button,
+[role="button"],
+input,
+select,
+textarea,
+label[for],
+summary {
+  min-height: var(--ndi-min-tap);
+}
+
+/* Inline links in body text should not force line-height expansion. */
+p a[href],
+li a[href],
+span a[href] {
+  min-height: unset;
+}
+
+/* ── Responsive typography ───────────────────────────────────────────────── */
+h1 { font-size: clamp(1.5rem,  5vw, 2.25rem); }
+h2 { font-size: clamp(1.25rem, 4vw, 1.75rem); }
+h3 { font-size: clamp(1.1rem,  3vw, 1.375rem); }
+
+/* ── Responsive spacing helpers ──────────────────────────────────────────── */
+.ndi-stack { display: flex; flex-direction: column; gap: var(--ndi-layout-gap); }
+.ndi-row   { display: flex; flex-wrap: wrap; gap: var(--ndi-layout-gap); align-items: center; }
+
+/* ── Visibility helpers ───────────────────────────────────────────────────── */
+.ndi-hide-mobile  { display: none !important; }
+.ndi-hide-desktop { display: revert; }
+
+@media (min-width: 48rem) {
+  .ndi-hide-mobile  { display: revert !important; }
+  .ndi-hide-desktop { display: none !important; }
+}
+
+/* ── Reduced motion ──────────────────────────────────────────────────────── */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}

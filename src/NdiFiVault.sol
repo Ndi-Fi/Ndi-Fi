@@ -83,6 +83,9 @@ contract NdiFiVault is ERC4626, Ownable {
         _;
     }
 
+    /// @dev Emitted once at deployment with the validated constructor parameters.
+    event Initialized(address indexed asset, address indexed owner, uint256 stakingCap);
+
     /// @notice Deploys the vault for a single underlying asset.
     /// @param DaiTokenAddress Address of the underlying ERC-20 asset.
     /// @param initialOwner Address receiving owner privileges.
@@ -92,6 +95,8 @@ contract NdiFiVault is ERC4626, Ownable {
         Ownable(initialOwner)
     {
         if (DaiTokenAddress == address(0)) revert invalidAddress();
+        if (initialOwner == address(0)) revert invalidAddress();
+        emit Initialized(DaiTokenAddress, initialOwner, stakingCap);
     }
 
     // core functions
