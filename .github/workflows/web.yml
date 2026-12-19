@@ -1,53 +1,45 @@
 name: Web
 
-# Builds the web app and uploads its build output as an artifact.
-# The app is expected in one of WEB_DIR_CANDIDATES (the first one with a
-# package.json wins). If package.json has no "build" script, the package is
-# treated as static and its files are uploaded as-is.
+# CI for the Next.js dApp in apps/web: lint, typecheck, translation check,
+# unit tests and production build. Any failing step fails the "Web app (lint,
+# typecheck, test, build)" check, which blocks the PR when that check is
+# marked required in branch protection. The build output is uploaded as an
+# artifact for inspection.
 
 on:
   push:
+    branches: [main]
+    paths:
+      - "apps/web/**"
+      - ".github/workflows/web.yml"
   pull_request:
+    paths:
+      - "apps/web/**"
+      - ".github/workflows/web.yml"
   workflow_dispatch:
 
 permissions:
   contents: read
 
+concurrency:
+  group: web-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 env:
-  WEB_DIR_CANDIDATES: "apps/web web frontend app"
+  WEB_DIR: apps/web
   NODE_VERSION: "20"
+  NEXT_TELEMETRY_DISABLED: "1"
   # How long build outputs are kept. Documented in CONTRIBUTING.md.
   ARTIFACT_RETENTION_DAYS: 14
 
 jobs:
-  detect:
-    name: Detect web app
+  web:
+    name: Web app (lint, typecheck, test, build)
     runs-on: ubuntu-latest
-    outputs:
-      dir: ${{ steps.find.outputs.dir }}
-    steps:
-      - uses: actions/checkout@v4
-
-      - name: Find web app directory
-        id: find
-        run: |
-          for d in ${WEB_DIR_CANDIDATES}; do
-            if [ -f "$d/package.json" ]; then
-              echo "Found web app in $d/"
-              echo "dir=$d" >> "$GITHUB_OUTPUT"
-              exit 0
-            fi
-          done
-          echo "No web app found (looked in: ${WEB_DIR_CANDIDATES}). Skipping build."
-
-  build:
-    name: Build web app
-    needs: detect
-    if: needs.detect.outputs.dir != ''
-    runs-on: ubuntu-latest
+    timeout-minutes: 20
     defaults:
       run:
-        working-directory: ${{ needs.detect.outputs.dir }}
+        working-directory: ${{ env.WEB_DIR }}
     steps:
       - uses: actions/checkout@v4
 
@@ -55,69 +47,50 @@ jobs:
         with:
           node-version: ${{ env.NODE_VERSION }}
 
-      - name: Check for a build script
-        id: kind
-        run: |
-          if node -e 'process.exit(require("./package.json").scripts?.build ? 0 : 1)'; then
-            echo "build=true" >> "$GITHUB_OUTPUT"
-          else
-            echo "No build script in package.json: uploading the static files as-is."
-            echo "build=false" >> "$GITHUB_OUTPUT"
-          fi
+      # node_modules is restored as a whole, so a cache hit skips `npm ci`.
+      - name: Cache node_modules
+        id: deps
+        uses: actions/cache@v4
+        with:
+          path: ${{ env.WEB_DIR }}/node_modules
+          key: web-node-modules-${{ runner.os }}-node${{ env.NODE_VERSION }}-${{ hashFiles('apps/web/package-lock.json') }}
 
       - name: Install dependencies
-        if: steps.kind.outputs.build == 'true'
-        run: |
-          if [ -f pnpm-lock.yaml ] || [ -f ../../pnpm-lock.yaml ]; then
-            corepack enable && pnpm install --frozen-lockfile
-          elif [ -f yarn.lock ]; then corepack enable && yarn install --frozen-lockfile
-          elif [ -f package-lock.json ]; then npm ci
-          else npm install
-          fi
+        if: steps.deps.outputs.cache-hit != 'true'
+        run: npm ci --no-audit --no-fund
 
       - name: Lint
-        if: steps.kind.outputs.build == 'true'
-        run: |
-          if node -e 'process.exit(require("./package.json").scripts?.lint ? 0 : 1)'; then
-            if [ -f pnpm-lock.yaml ] || [ -f ../../pnpm-lock.yaml ]; then pnpm run lint; else npm run lint; fi
-          else
-            echo "No lint script in package.json: skipping lint."
-          fi
+        run: npm run lint
+
+      - name: Typecheck
+        run: npm run typecheck
+
+      - name: Check translations
+        run: npm run i18n:check
+
+      - name: Unit tests
+        run: npm test
+
+      # Next's incremental build cache: keyed on the lockfile and sources, and
+      # falls back to the newest cache for the same lockfile.
+      - name: Cache Next.js build
+        uses: actions/cache@v4
+        with:
+          path: ${{ env.WEB_DIR }}/.next/cache
+          key: web-next-${{ runner.os }}-${{ hashFiles('apps/web/package-lock.json') }}-${{ hashFiles('apps/web/**/*.ts', 'apps/web/**/*.tsx', 'apps/web/**/*.json', '!apps/web/node_modules/**', '!apps/web/.next/**') }}
+          restore-keys: |
+            web-next-${{ runner.os }}-${{ hashFiles('apps/web/package-lock.json') }}-
 
       - name: Build
-        if: steps.kind.outputs.build == 'true'
-        run: |
-          if [ -f pnpm-lock.yaml ] || [ -f ../../pnpm-lock.yaml ]; then pnpm run build; else npm run build; fi
-
-      - name: Locate build output
-        id: out
-        env:
-          WEB_DIR: ${{ needs.detect.outputs.dir }}
-          HAS_BUILD: ${{ steps.kind.outputs.build }}
-        run: |
-          if [ "$HAS_BUILD" != true ]; then
-            # Static package: ship the directory itself, minus tests and deps.
-            echo "path=${WEB_DIR}/" >> "$GITHUB_OUTPUT"
-            exit 0
-          fi
-          for d in .next dist build out; do
-            if [ -d "$d" ]; then
-              echo "path=${WEB_DIR}/$d" >> "$GITHUB_OUTPUT"
-              exit 0
-            fi
-          done
-          echo "error: no build output found (looked for .next/, dist/, build/, out/)" >&2
-          exit 1
+        run: npm run build
 
       - name: Upload web build artifact
         uses: actions/upload-artifact@v4
         with:
           name: web-build-${{ github.sha }}
           path: |
-            ${{ steps.out.outputs.path }}
-            !${{ needs.detect.outputs.dir }}/node_modules/**
-            !${{ needs.detect.outputs.dir }}/test/**
-            !${{ needs.detect.outputs.dir }}/**/*.test.js
-            !${{ needs.detect.outputs.dir }}/.next/cache/**
+            ${{ env.WEB_DIR }}/.next
+            !${{ env.WEB_DIR }}/.next/cache/**
+          include-hidden-files: true
           if-no-files-found: error
           retention-days: ${{ env.ARTIFACT_RETENTION_DAYS }}

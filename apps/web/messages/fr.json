@@ -1,0 +1,19 @@
+{
+  "Metadata": {
+    "title": "Ndi-Fi",
+    "description": "Prêtez, empruntez et stakez sur le protocole Ndi-Fi."
+  },
+  "Nav": {
+    "label": "Principal",
+    "home": "Accueil"
+  },
+  "Home": {
+    "title": "Bienvenue sur Ndi-Fi",
+    "subtitle": "Prêtez, empruntez et stakez avec des taux transparents on-chain.",
+    "connectWallet": "Connecter le portefeuille"
+  },
+  "LanguageSwitcher": {
+    "label": "Langue",
+    "locale": "{locale, select, en {English} fr {Français} other {Inconnue}}"
+  }
+}
