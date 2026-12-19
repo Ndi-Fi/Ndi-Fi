@@ -1,0 +1,161 @@
+/* Lending deposit/withdraw screen — issue #94 */
+
+.ndi-lending {
+  display: flex;
+  flex-direction: column;
+  gap: 1.25rem;
+  max-width: 480px;
+}
+
+/* Action tab bar */
+.ndi-lending__tabs {
+  display: flex;
+  gap: 0.25rem;
+  border-bottom: 2px solid var(--color-border, #e2e8f0);
+}
+
+.ndi-lending__tab {
+  flex: 1;
+  padding: 0.5rem 1rem;
+  font-size: 0.9rem;
+  font-weight: 600;
+  background: none;
+  border: none;
+  border-bottom: 2px solid transparent;
+  cursor: pointer;
+  color: var(--color-text-muted, #718096);
+  transition: color 0.15s, border-color 0.15s;
+}
+
+.ndi-lending__tab[aria-selected='true'] {
+  color: var(--color-primary, #3b82f6);
+  border-bottom-color: var(--color-primary, #3b82f6);
+}
+
+/* Amount row */
+.ndi-lending__amount-row {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+}
+
+.ndi-lending__label {
+  font-size: 0.85rem;
+  font-weight: 600;
+  color: var(--color-text-label, #4a5568);
+}
+
+.ndi-lending__amount-input-wrap {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  border: 1px solid var(--color-border, #e2e8f0);
+  border-radius: 0.5rem;
+  padding: 0.5rem 0.75rem;
+  background: var(--color-bg-input, #fff);
+}
+
+.ndi-lending__amount-input-wrap:focus-within {
+  outline: 2px solid var(--color-primary, #3b82f6);
+  outline-offset: 1px;
+}
+
+.ndi-lending__amount-input {
+  flex: 1;
+  border: none;
+  background: transparent;
+  font-size: 1.1rem;
+  outline: none;
+  color: inherit;
+}
+
+.ndi-lending__max-btn {
+  font-size: 0.75rem;
+  font-weight: 700;
+  padding: 0.2rem 0.5rem;
+  border: 1px solid var(--color-primary, #3b82f6);
+  border-radius: 0.25rem;
+  background: none;
+  color: var(--color-primary, #3b82f6);
+  cursor: pointer;
+}
+
+/* Slippage toggle */
+.ndi-lending__slippage-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 0.85rem;
+}
+
+.ndi-lending__slippage-controls {
+  display: flex;
+  gap: 0.25rem;
+}
+
+.ndi-lending__slippage-preset {
+  padding: 0.2rem 0.5rem;
+  border-radius: 0.25rem;
+  border: 1px solid var(--color-border, #e2e8f0);
+  background: none;
+  cursor: pointer;
+  font-size: 0.8rem;
+  color: var(--color-text-muted, #718096);
+}
+
+.ndi-lending__slippage-preset[aria-pressed='true'] {
+  background: var(--color-primary, #3b82f6);
+  color: #fff;
+  border-color: var(--color-primary, #3b82f6);
+}
+
+/* Info rows */
+.ndi-lending__info-row {
+  display: flex;
+  justify-content: space-between;
+  font-size: 0.85rem;
+  color: var(--color-text-muted, #718096);
+}
+
+.ndi-lending__info-value {
+  font-weight: 600;
+  color: var(--color-text, #1a202c);
+}
+
+/* Error */
+.ndi-lending__error {
+  font-size: 0.85rem;
+  color: var(--color-error, #e53e3e);
+  min-height: 1.2em;
+}
+
+/* Submit button */
+.ndi-lending__submit {
+  width: 100%;
+  padding: 0.75rem;
+  font-size: 1rem;
+  font-weight: 700;
+  border: none;
+  border-radius: 0.5rem;
+  background: var(--color-primary, #3b82f6);
+  color: #fff;
+  cursor: pointer;
+  transition: opacity 0.15s;
+}
+
+.ndi-lending__submit:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+/* Pending state */
+.ndi-lending__submit[data-pending='true'] {
+  opacity: 0.75;
+}
+
+/* Receipt */
+.ndi-lending__receipt {
+  font-size: 0.85rem;
+  color: var(--color-success, #38a169);
+  font-weight: 600;
+}

@@ -1,0 +1,134 @@
+/* Borrow screen — issue #95 */
+
+.ndi-borrow {
+  display: flex;
+  flex-direction: column;
+  gap: 1.25rem;
+  max-width: 480px;
+}
+
+/* Collateral selector */
+.ndi-borrow__label {
+  display: block;
+  font-size: 0.85rem;
+  font-weight: 600;
+  color: var(--color-text-label, #4a5568);
+  margin-bottom: 0.35rem;
+}
+
+.ndi-borrow__select {
+  width: 100%;
+  padding: 0.5rem 0.75rem;
+  border: 1px solid var(--color-border, #e2e8f0);
+  border-radius: 0.5rem;
+  font-size: 1rem;
+  background: var(--color-bg-input, #fff);
+  color: inherit;
+  cursor: pointer;
+}
+
+.ndi-borrow__select:focus {
+  outline: 2px solid var(--color-primary, #3b82f6);
+  outline-offset: 1px;
+}
+
+/* Amount inputs */
+.ndi-borrow__amount-wrap {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  border: 1px solid var(--color-border, #e2e8f0);
+  border-radius: 0.5rem;
+  padding: 0.5rem 0.75rem;
+  background: var(--color-bg-input, #fff);
+}
+
+.ndi-borrow__amount-wrap:focus-within {
+  outline: 2px solid var(--color-primary, #3b82f6);
+  outline-offset: 1px;
+}
+
+.ndi-borrow__amount-input {
+  flex: 1;
+  border: none;
+  background: transparent;
+  font-size: 1.1rem;
+  outline: none;
+  color: inherit;
+}
+
+/* Info rows — health factor, liquidation price, origination fee */
+.ndi-borrow__info-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 0.75rem 1rem;
+}
+
+.ndi-borrow__info-cell {
+  display: flex;
+  flex-direction: column;
+  gap: 0.2rem;
+}
+
+.ndi-borrow__info-label {
+  font-size: 0.75rem;
+  color: var(--color-text-muted, #718096);
+  text-transform: uppercase;
+  letter-spacing: 0.03em;
+}
+
+.ndi-borrow__info-value {
+  font-size: 1rem;
+  font-weight: 700;
+  color: var(--color-text, #1a202c);
+}
+
+/* Health factor colour bands */
+.ndi-borrow__info-value[data-hf='safe'] {
+  color: var(--color-success, #38a169);
+}
+
+.ndi-borrow__info-value[data-hf='warn'] {
+  color: var(--color-warning, #d69e2e);
+}
+
+.ndi-borrow__info-value[data-hf='danger'] {
+  color: var(--color-error, #e53e3e);
+}
+
+/* Error */
+.ndi-borrow__error {
+  font-size: 0.85rem;
+  color: var(--color-error, #e53e3e);
+  min-height: 1.2em;
+}
+
+/* Receipt */
+.ndi-borrow__receipt {
+  font-size: 0.85rem;
+  color: var(--color-success, #38a169);
+  font-weight: 600;
+}
+
+/* Submit */
+.ndi-borrow__submit {
+  width: 100%;
+  padding: 0.75rem;
+  font-size: 1rem;
+  font-weight: 700;
+  border: none;
+  border-radius: 0.5rem;
+  background: var(--color-primary, #3b82f6);
+  color: #fff;
+  cursor: pointer;
+  transition: opacity 0.15s;
+}
+
+.ndi-borrow__submit:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.ndi-borrow__submit[data-pending='true'] {
+  opacity: 0.75;
+}
