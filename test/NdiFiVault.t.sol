@@ -281,6 +281,57 @@ contract NdiFiVaultTest is Test {
     }
 
     // ----------------------------------
+    // Event emission: indexed caller/receiver topics
+    // ----------------------------------
+    function testEmit_DepositIndexesCallerAndReceiver() public {
+        uint256 amount = 50 * 1e18;
+        vm.startPrank(user);
+        mockDai.approve(address(vault), amount);
+
+        vm.expectEmit(true, true, false, true, address(vault));
+        emit NdiFiVault.Deposited(user, user, amount);
+        vault.deposit(amount, user);
+        vm.stopPrank();
+    }
+
+    function testEmit_DepositIndexesDistinctCallerAndReceiver() public {
+        uint256 amount = 25 * 1e18;
+        address receiver = address(0x2);
+        vm.startPrank(user);
+        mockDai.approve(address(vault), amount);
+
+        vm.expectEmit(true, true, false, true, address(vault));
+        emit NdiFiVault.Deposited(user, receiver, amount);
+        vault.deposit(amount, receiver);
+        vm.stopPrank();
+    }
+
+    function testEmit_RedeemIndexesCallerAndReceiver() public {
+        uint256 amount = 40 * 1e18;
+        vm.startPrank(user);
+        mockDai.approve(address(vault), amount);
+        uint256 shares = vault.deposit(amount, user);
+
+        vm.expectEmit(true, true, false, true, address(vault));
+        emit NdiFiVault.Redeemed(user, user, shares, amount);
+        vault.redeem(shares, user, user);
+        vm.stopPrank();
+    }
+
+    function testEmit_RedeemIndexesDistinctCallerAndReceiver() public {
+        uint256 amount = 30 * 1e18;
+        address receiver = address(0x3);
+        vm.startPrank(user);
+        mockDai.approve(address(vault), amount);
+        uint256 shares = vault.deposit(amount, user);
+
+        vm.expectEmit(true, true, false, true, address(vault));
+        emit NdiFiVault.Redeemed(user, receiver, shares, amount);
+        vault.redeem(shares, receiver, user);
+        vm.stopPrank();
+    }
+
+    // ----------------------------------
     // Additional Edge Cases
     // ----------------------------------
 

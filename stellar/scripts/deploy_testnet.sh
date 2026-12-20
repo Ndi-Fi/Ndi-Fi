@@ -34,9 +34,22 @@
 #                      Must be a non-negative integer and >= MIN_STAKE.
 #   COOLDOWN_SECONDS   Unstake cooldown                      (default: 1814400 = 21 days)
 #                      Must be a non-negative integer.
+#   MULTISIG_IDENTITY  CLI identity name for the multisig account
+#                      (default: ndi-multisig). Created/configured by this script.
+#   MULTISIG_SIGNERS   Comma-separated list of signer public keys (G...) or
+#                      CLI identity names to add as multisig signers.
+#                      Default: the deployer public key (single-signer bootstrap).
+#   MULTISIG_THRESHOLDS  low/medium/high thresholds as "low,medium,high"
+#                      (default: 1,1,1). Each must be a positive integer and
+#                      <= the number of signers.
+#   MULTISIG_WEIGHTS   Optional comma-separated signer weights matching
+#                      MULTISIG_SIGNERS order (default: 1 for every signer).
+#   SKIP_MULTISIG      Set to 1 to skip multisig creation and ownership handover
+#                      (contracts stay owned by the deployer).
 #
 # The script never prints or writes secret keys. Keys live in the Stellar CLI
 # config directory (~/.config/stellar by default), which is outside this repo.
+=======
 
 set -euo pipefail
 
@@ -49,6 +62,11 @@ REWARD_RATE="${REWARD_RATE:-1000000}"
 MIN_STAKE="${MIN_STAKE:-${UNIT}}"
 MAX_STAKE="${MAX_STAKE:-$((1000000 * UNIT))}"
 COOLDOWN_SECONDS="${COOLDOWN_SECONDS:-1814400}"
+MULTISIG_IDENTITY="${MULTISIG_IDENTITY:-ndi-multisig}"
+MULTISIG_SIGNERS="${MULTISIG_SIGNERS:-}"
+MULTISIG_THRESHOLDS="${MULTISIG_THRESHOLDS:-1,1,1}"
+MULTISIG_WEIGHTS="${MULTISIG_WEIGHTS:-}"
+SKIP_MULTISIG="${SKIP_MULTISIG:-0}"
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 STELLAR_DIR="$(cd "${SCRIPT_DIR}/.." && pwd)"
@@ -80,6 +98,21 @@ is_asset_id() {
   # Accept a contract ID (C... 56 chars) or a classic asset "<CODE>:<ISSUER>".
   [[ "$1" =~ ^C[A-Z2-7]{55}$ ]] || [[ "$1" =~ ^[A-Za-z0-9]{1,12}:G[A-Z2-7]{55}$ ]]
 }
+is_pubkey() { [[ "$1" =~ ^G[A-Z2-7]{55}$ ]]; }
+is_positive_uint() { [[ "$1" =~ ^[0-9]+$ ]] && [[ "$1" -gt 0 ]]; }
+
+# Splits a comma-separated list into the global array SPLIT_ITEMS.
+split_csv() {
+  local raw="$1"
+  SPLIT_ITEMS=()
+  [[ -n "${raw}" ]] || return 0
+  IFS=',' read -r -a SPLIT_ITEMS <<<"${raw}"
+  local i
+  for i in "${!SPLIT_ITEMS[@]}"; do
+    # Trim surrounding whitespace.
+    SPLIT_ITEMS[$i]="$(printf '%s' "${SPLIT_ITEMS[$i]}" | sed 's/^[[:space:]]*//;s/[[:space:]]*$//')"
+  done
+}
 
 validate_config() {
   local errors=0
@@ -108,6 +141,56 @@ validate_config() {
     fail "LP_TOKEN_ID must be a contract ID (C...) or '<CODE>:<ISSUER>' (got '${LP_TOKEN_ID}')"
   fi
 
+  if [[ "${SKIP_MULTISIG}" != "0" && "${SKIP_MULTISIG}" != "1" ]]; then
+    fail "SKIP_MULTISIG must be 0 or 1 (got '${SKIP_MULTISIG}')"
+  fi
+
+  if [[ "${SKIP_MULTISIG}" == "0" ]]; then
+    [[ -n "${MULTISIG_IDENTITY}" ]] || fail "MULTISIG_IDENTITY must not be empty"
+    if [[ "${MULTISIG_IDENTITY}" == "${IDENTITY}" ]]; then
+      fail "MULTISIG_IDENTITY must differ from STELLAR_IDENTITY (the deployer proposes, the multisig accepts)"
+    fi
+
+    split_csv "${MULTISIG_SIGNERS}"
+    local signers=("${SPLIT_ITEMS[@]}")
+    local signer_count="${#signers[@]}"
+    if [[ "${signer_count}" -eq 0 ]]; then
+      # Default: bootstrap with the deployer public key as the sole signer.
+      signer_count=1
+    fi
+    local i
+    for i in "${!signers[@]}"; do
+      [[ -n "${signers[$i]}" ]] || fail "MULTISIG_SIGNERS contains an empty entry"
+    done
+
+    split_csv "${MULTISIG_THRESHOLDS}"
+    local thresholds=("${SPLIT_ITEMS[@]}")
+    if [[ "${#thresholds[@]}" -ne 3 ]]; then
+      fail "MULTISIG_THRESHOLDS must be 'low,medium,high' (got '${MULTISIG_THRESHOLDS}')"
+    else
+      local t
+      for t in "${thresholds[@]}"; do
+        if ! is_positive_uint "${t}"; then
+          fail "MULTISIG_THRESHOLDS entries must be positive integers (got '${t}')"
+        elif [[ "${t}" -gt "${signer_count}" ]]; then
+          fail "MULTISIG_THRESHOLDS entry '${t}' exceeds the number of signers (${signer_count})"
+        fi
+      done
+    fi
+
+    if [[ -n "${MULTISIG_WEIGHTS}" ]]; then
+      split_csv "${MULTISIG_WEIGHTS}"
+      local weights=("${SPLIT_ITEMS[@]}")
+      if [[ "${#weights[@]}" -ne "${signer_count}" ]]; then
+        fail "MULTISIG_WEIGHTS must have one entry per signer (${signer_count}), got ${#weights[@]}"
+      fi
+      local w
+      for w in "${weights[@]}"; do
+        is_positive_uint "${w}" || fail "MULTISIG_WEIGHTS entries must be positive integers (got '${w}')"
+      done
+    fi
+  fi
+
   [[ "${errors}" -eq 0 ]] || die "configuration validation failed (${errors} problem(s)); see messages above"
 }
 
@@ -125,20 +208,41 @@ if [[ "${DRY_RUN}" -eq 1 ]]; then
   else
     LP_TOKEN_DESC="placeholder NDILP SAC issued by ${IDENTITY} (default)"
   fi
+  if [[ "${SKIP_MULTISIG}" == "1" ]]; then
+    MULTISIG_DESC="skipped (SKIP_MULTISIG=1); contracts stay owned by ${IDENTITY}"
+  else
+    MULTISIG_DESC="${MULTISIG_IDENTITY} (thresholds ${MULTISIG_THRESHOLDS})"
+  fi
   cat >&2 <<EOF
 ==> Resolved configuration:
-    NETWORK            = ${NETWORK}
-    STELLAR_IDENTITY   = ${IDENTITY}
-    LENDING_ASSET_ID   = ${LENDING_ASSET_DESC}
-    LP_TOKEN_ID        = ${LP_TOKEN_DESC}
-    DEPOSIT_CAP        = ${DEPOSIT_CAP}
-    INTEREST_RATE      = ${INTEREST_RATE}
-    REWARD_RATE        = ${REWARD_RATE}
-    MIN_STAKE          = ${MIN_STAKE}
-    MAX_STAKE          = ${MAX_STAKE}
-    COOLDOWN_SECONDS   = ${COOLDOWN_SECONDS}
-    OUT_FILE           = ${OUT_FILE}
+    NETWORK              = ${NETWORK}
+    STELLAR_IDENTITY     = ${IDENTITY}
+    LENDING_ASSET_ID     = ${LENDING_ASSET_DESC}
+    LP_TOKEN_ID          = ${LP_TOKEN_DESC}
+    DEPOSIT_CAP          = ${DEPOSIT_CAP}
+    INTEREST_RATE        = ${INTEREST_RATE}
+    REWARD_RATE          = ${REWARD_RATE}
+    MIN_STAKE            = ${MIN_STAKE}
+    MAX_STAKE            = ${MAX_STAKE}
+    COOLDOWN_SECONDS     = ${COOLDOWN_SECONDS}
+    MULTISIG_IDENTITY    = ${MULTISIG_DESC}
+    MULTISIG_SIGNERS     = ${MULTISIG_SIGNERS:-<deployer public key>}
+    MULTISIG_THRESHOLDS  = ${MULTISIG_THRESHOLDS}
+    MULTISIG_WEIGHTS     = ${MULTISIG_WEIGHTS:-<1 per signer>}
+    OUT_FILE             = ${OUT_FILE}
 EOF
+  if [[ "${SKIP_MULTISIG}" == "0" ]]; then
+    cat >&2 <<EOF
+==> Planned multisig commands (not executed in dry-run):
+    stellar keys generate ${MULTISIG_IDENTITY}
+    stellar keys fund ${MULTISIG_IDENTITY} --network ${NETWORK}
+    stellar keys add-signer ${MULTISIG_IDENTITY} --signer <SIGNER> --weight <WEIGHT>
+    stellar keys set-thresholds ${MULTISIG_IDENTITY} --low ${MULTISIG_THRESHOLDS%%,*} ...
+    # for each contract (ndi_token, ndi_lending, ndi_staking):
+    stellar contract invoke --id <CONTRACT> --source-account ${IDENTITY} --network ${NETWORK} -- propose_admin --new_admin <MULTISIG_PUBLIC_KEY>
+    stellar contract invoke --id <CONTRACT> --source-account ${MULTISIG_IDENTITY} --network ${NETWORK} -- accept_admin
+EOF
+  fi
   log "Validation passed"
   exit 0
 fi
@@ -226,13 +330,102 @@ NDI_STAKING="$(deploy ndi_staking \
   --cooldown "${COOLDOWN_SECONDS}")"
 log "NdiStaking: ${NDI_STAKING}"
 
-# 6. Record the deployment (public data only).
+# 6. Multisig ownership handover (propose_admin / accept_admin).
+MULTISIG_PUBLIC_KEY=""
+if [[ "${SKIP_MULTISIG}" == "0" ]]; then
+  log "Setting up multisig account '${MULTISIG_IDENTITY}'"
+  if stellar keys public-key "${MULTISIG_IDENTITY}" >/dev/null 2>&1; then
+    log "Reusing multisig identity '${MULTISIG_IDENTITY}'"
+  else
+    log "Generating multisig identity '${MULTISIG_IDENTITY}'"
+    stellar keys generate "${MULTISIG_IDENTITY}" >/dev/null
+  fi
+  MULTISIG_PUBLIC_KEY="$(stellar keys public-key "${MULTISIG_IDENTITY}")"
+  log "Multisig account: ${MULTISIG_PUBLIC_KEY}"
+
+  log "Funding multisig account with Friendbot"
+  stellar keys fund "${MULTISIG_IDENTITY}" --network "${NETWORK}" >/dev/null 2>&1 \
+    || log "Friendbot funding skipped (account probably already funded)"
+
+  # Resolve signers: explicit list, or the deployer public key as bootstrap signer.
+  split_csv "${MULTISIG_SIGNERS}"
+  if [[ "${#SPLIT_ITEMS[@]}" -eq 0 ]]; then
+    SIGNERS=("${DEPLOYER}")
+  else
+    SIGNERS=("${SPLIT_ITEMS[@]}")
+  fi
+
+  # Resolve weights: explicit list, or 1 per signer.
+  split_csv "${MULTISIG_WEIGHTS}"
+  if [[ "${#SPLIT_ITEMS[@]}" -eq 0 ]]; then
+    WEIGHTS=()
+    for _ in "${SIGNERS[@]}"; do WEIGHTS+=("1"); done
+  else
+    WEIGHTS=("${SPLIT_ITEMS[@]}")
+  fi
+
+  split_csv "${MULTISIG_THRESHOLDS}"
+  THRESHOLD_LOW="${SPLIT_ITEMS[0]}"
+  THRESHOLD_MEDIUM="${SPLIT_ITEMS[1]}"
+  THRESHOLD_HIGH="${SPLIT_ITEMS[2]}"
+
+  for i in "${!SIGNERS[@]}"; do
+    signer="${SIGNERS[$i]}"
+    weight="${WEIGHTS[$i]}"
+    # A signer may be a public key (G...) or a CLI identity name.
+    if is_pubkey "${signer}"; then
+      signer_key="${signer}"
+    else
+      signer_key="$(stellar keys public-key "${signer}")" \
+        || die "cannot resolve signer '${signer}' (not a public key or known identity)"
+    fi
+    log "Adding signer ${signer_key} with weight ${weight}"
+    stellar keys add-signer "${MULTISIG_IDENTITY}" \
+      --signer "${signer_key}" --weight "${weight}" >/dev/null
+  done
+
+  log "Setting thresholds low=${THRESHOLD_LOW} medium=${THRESHOLD_MEDIUM} high=${THRESHOLD_HIGH}"
+  stellar keys set-thresholds "${MULTISIG_IDENTITY}" \
+    --low "${THRESHOLD_LOW}" \
+    --medium "${THRESHOLD_MEDIUM}" \
+    --high "${THRESHOLD_HIGH}" >/dev/null
+
+  handover_ownership() {
+    local name="$1" contract_id="$2"
+    log "Proposing multisig ${MULTISIG_PUBLIC_KEY} as admin of ${name} (${contract_id})"
+    stellar contract invoke \
+      --id "${contract_id}" \
+      --source-account "${IDENTITY}" \
+      --network "${NETWORK}" \
+      -- propose_admin --new_admin "${MULTISIG_PUBLIC_KEY}" >/dev/null
+    log "Accepting admin of ${name} from multisig account"
+    stellar contract invoke \
+      --id "${contract_id}" \
+      --source-account "${MULTISIG_IDENTITY}" \
+      --network "${NETWORK}" \
+      -- accept_admin >/dev/null
+  }
+
+  handover_ownership ndi_token "${NDI_TOKEN}"
+  handover_ownership ndi_lending "${NDI_LENDING}"
+  handover_ownership ndi_staking "${NDI_STAKING}"
+  log "Ownership of all contracts transferred to multisig ${MULTISIG_PUBLIC_KEY}"
+fi
+
+# 7. Record the deployment (public data only).
 mkdir -p "$(dirname "${OUT_FILE}")"
 cat >"${OUT_FILE}" <<EOF
 {
   "network": "${NETWORK}",
   "deployed_at": "$(date -u +%Y-%m-%dT%H:%M:%SZ)",
   "deployer": "${DEPLOYER}",
+  "owner": "${MULTISIG_PUBLIC_KEY:-${DEPLOYER}}",
+  "multisig": {
+    "identity": "${MULTISIG_IDENTITY}",
+    "public_key": "${MULTISIG_PUBLIC_KEY}",
+    "thresholds": "${MULTISIG_THRESHOLDS}",
+    "skipped": ${SKIP_MULTISIG}
+  },
   "contracts": {
     "ndi_token": "${NDI_TOKEN}",
     "ndi_lending": "${NDI_LENDING}",
@@ -245,5 +438,10 @@ cat >"${OUT_FILE}" <<EOF
 }
 EOF
 log "Wrote ${OUT_FILE}"
-log "Next: fund the staking reward pool, e.g."
-log "  stellar contract invoke --id ${NDI_STAKING} --source-account ${IDENTITY} --network ${NETWORK} -- fund_rewards --from ${DEPLOYER} --amount <stroops>"
+if [[ "${SKIP_MULTISIG}" == "0" ]]; then
+  log "Next: fund the staking reward pool from the multisig, e.g."
+  log "  stellar contract invoke --id ${NDI_STAKING} --source-account ${MULTISIG_IDENTITY} --network ${NETWORK} -- fund_rewards --from ${MULTISIG_PUBLIC_KEY} --amount <stroops>"
+else
+  log "Next: fund the staking reward pool, e.g."
+  log "  stellar contract invoke --id ${NDI_STAKING} --source-account ${IDENTITY} --network ${NETWORK} -- fund_rewards --from ${DEPLOYER} --amount <stroops>"
+fi

@@ -48,8 +48,10 @@ contract NdiFiVault is ERC4626, Ownable {
     error unauthorizedCaller();
 
     /// @notice Emitted when assets are deposited into the vault.
+    /// @param caller Address that initiated the deposit.
+    /// @param receiver Address receiving the vault shares.
     /// @param amount Amount of underlying assets deposited.
-    event deposited(uint256 amount);
+    event deposited(address indexed caller, address indexed receiver, uint256 amount);
 
     /// @notice Emitted when the owner performs an emergency asset withdrawal.
     /// @param recipient Address receiving the recovered assets.
@@ -57,7 +59,10 @@ contract NdiFiVault is ERC4626, Ownable {
     event withdrawSuccessful(address indexed recipient, uint256 amount);
 
     /// @notice Emitted when vault shares are redeemed.
-    event redeemed();
+    /// @param caller Address that initiated the redemption.
+    /// @param receiver Address receiving the underlying assets.
+    /// @param shares Number of vault shares redeemed.
+    event redeemed(address indexed caller, address indexed receiver, uint256 shares);
 
     /// @notice Emitted when vault shares are minted.
     /// @param shares Number of shares minted.
@@ -108,7 +113,9 @@ contract NdiFiVault is ERC4626, Ownable {
             revert stakingCapExceeded();
         }
 
-        return super.deposit(amount, receiver);
+        uint256 shares = super.deposit(amount, receiver);
+        emit deposited(msg.sender, receiver, amount);
+        return shares;
     }
 
     /// @notice Burns vault shares owned by `_owner` and sends underlying assets to `receiver`.
@@ -158,7 +165,7 @@ contract NdiFiVault is ERC4626, Ownable {
         if (receiver == address(0)) revert invalidAddress();
         if (shares <= 0) revert invalidAmount();
 
-        emit redeemed();
+        emit redeemed(msg.sender, receiver, shares);
 
         return super.redeem(shares, receiver, _owner);
     }

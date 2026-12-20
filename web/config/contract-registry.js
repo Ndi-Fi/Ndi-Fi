@@ -165,6 +165,41 @@ export const CONTRACT_ABIS = Object.freeze({
 export const CONTRACT_NAMES = Object.freeze(Object.keys(CONTRACT_ABIS));
 
 /**
+ * Stellar StrKey contract ID: "C" followed by 55 base32 characters.
+ */
+const STRKEY_CONTRACT_PATTERN = /^C[A-Z2-7]{55}$/;
+
+export function isValidContractId(value) {
+  return typeof value === 'string' && STRKEY_CONTRACT_PATTERN.test(value);
+}
+
+function describeNetwork(network) {
+  return network?.name ? `${network.name} (chain ID ${network.chainId})` : `chain ID ${network.chainId}`;
+}
+
+function assertValidContractAddress(network, contractName, address) {
+  if (address === undefined || address === null || address === '') {
+    throw new Error(
+      `Missing contract "${contractName}" for network ${describeNetwork(network)}.`,
+    );
+  }
+  if (!isValidContractId(address)) {
+    throw new Error(
+      `Malformed contract ID for "${contractName}" on network ${describeNetwork(network)}: ` +
+        `expected a Stellar StrKey contract ID (C followed by 55 base32 characters), got "${String(address)}".`,
+    );
+  }
+  return address;
+}
+
+function validateNetworkContracts(network) {
+  for (const name of CONTRACT_NAMES) {
+    assertValidContractAddress(network, name, network.addresses?.[name]);
+  }
+  return network;
+}
+
+/**
  * Create lookups for the configured networks and their deployed contracts.
  * The wallet's connected chain is authoritative; there is no silent fallback.
  */
@@ -177,6 +212,11 @@ export function createContractRegistry(config) {
     Object.values(config.networks).map((network) => [normalizeChainId(network.chainId), network]),
   );
   const supportedChainIds = [...networks.keys()].sort((a, b) => a - b);
+
+  // Fail fast: every configured network must have a valid ID for every known contract.
+  for (const network of networks.values()) {
+    validateNetworkContracts(network);
+  }
 
   function getNetworkConfig(chainId) {
     const id = normalizeChainId(chainId);
@@ -191,11 +231,37 @@ export function createContractRegistry(config) {
 
   function getContractAddress(chainId, contractName) {
     const network = getNetworkConfig(chainId);
-    const address = network.addresses?.[contractName];
-    if (!address) {
-      throw new Error(`Unknown contract "${contractName}" for chain ID ${network.chainId}.`);
+    if (!CONTRACT_ABIS[contractName]) {
+      throw new Error(
+        `Unknown contract "${contractName}". Known contracts: ${CONTRACT_NAMES.join(', ')}.`,
+      );
     }
-    return address;
+    return assertValidContractAddress(network, contractName, network.addresses?.[contractName]);
+  }
+======
+
+<<<<<<< SEARCH
+  function getContracts(chainId) {
+    const network = getNetworkConfig(chainId);
+    const contracts = {};
+    for (const name of CONTRACT_NAMES) {
+      const address = network.addresses?.[name];
+      if (!address) {
+        throw new Error(`Unknown contract "${name}" for chain ID ${network.chainId}.`);
+      }
+      contracts[name] = Object.freeze({ address, abi: CONTRACT_ABIS[name] });
+    }
+    return Object.freeze(contracts);
+  }
+=======
+  function getContracts(chainId) {
+    const network = getNetworkConfig(chainId);
+    const contracts = {};
+    for (const name of CONTRACT_NAMES) {
+      const address = assertValidContractAddress(network, name, network.addresses?.[name]);
+      contracts[name] = Object.freeze({ address, abi: CONTRACT_ABIS[name] });
+    }
+    return Object.freeze(contracts);
   }
 
   function getContractAbi(contractName) {
