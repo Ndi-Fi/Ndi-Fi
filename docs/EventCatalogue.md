@@ -31,7 +31,7 @@ This document lists every event emitted by the Ndi-Fi contracts on both the Soli
 | `RewardClaimed(address indexed user, uint256 reward)` | `user` – claimer; `reward` – reward tokens paid | `claimRewards()` pays out rewards |
 | `WithdrawalRequested(address indexed user, uint256 amount)` | `user` – requester; `amount` – staked amount queued | `requestWithdrawal()` records the 21-day cooldown |
 | `Withdrawn(address indexed user, uint256 stakedAmount, uint256 rewardAmount)` | `user` – withdrawer; `stakedAmount` – principal returned; `rewardAmount` – final reward paid | `executeWithdrawal()` completes after the cooldown |
-| `ProfitsSkimmed(address to, uint256 amount)` | `to` – recipient; `amount` – profit assets transferred | Owner calls `skimProfits()` |
+| `ProfitsSkimmed(address indexed to, uint256 amount)` | `to` – recipient (indexed); `amount` – profit assets transferred | Owner calls `skimProfits()` |
 
 ---
 

@@ -71,7 +71,12 @@ jobs:
           FOUNDRY_INVARIANT_RUNS: "256"
           FOUNDRY_INVARIANT_DEPTH: "64"
           FOUNDRY_INVARIANT_FAIL_ON_REVERT: "false"
-        run: forge test --match-path "test/invariant/**" -vvv
+        run: |
+          # The glob covers all handler-based invariants, including the
+          # NdiPoint supply-cap invariant (test/invariant/NdiPointSupplyCap.t.sol).
+          forge test --match-path "test/invariant/**" -vvv
+          # Explicitly assert the NdiPoint supply-cap invariant ran and passed.
+          forge test --match-contract NdiPointSupplyCapInvariant -vvv
 
   notify-on-failure:
     name: Open issue on failure

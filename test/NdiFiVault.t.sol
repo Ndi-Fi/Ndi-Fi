@@ -40,14 +40,14 @@ contract NdiFiVaultTest is Test {
     function testRevert_DepositToZeroAddress() public {
         vm.startPrank(user);
         mockDai.approve(address(vault), 100 * 1e18);
-        vm.expectRevert("invalidAddress()");
+        vm.expectRevert(NdiFiVault.InvalidAddress.selector);
         vault.deposit(1 * 1e18, address(0));
     }
 
     function testRevert_DepositZeroAmount() public {
         vm.startPrank(user);
         mockDai.approve(address(vault), 100 * 1e18);
-        vm.expectRevert("invalidDepositAmount()");
+        vm.expectRevert(NdiFiVault.InvalidDepositAmount.selector);
         vault.deposit(0, user);
     }
 
@@ -56,7 +56,7 @@ contract NdiFiVaultTest is Test {
         mockDai.approve(address(vault), 10 * 1e18);
         vault.deposit(10 * 1e18, user);
 
-        vm.expectRevert("invalidAddress()");
+        vm.expectRevert(NdiFiVault.InvalidAddress.selector);
         vault.withdraw(1 * 1e18, address(0), user);
     }
 
@@ -66,21 +66,21 @@ contract NdiFiVaultTest is Test {
         mockDai.approve(address(vault), 10 * 1e18);
         vault.deposit(10 * 1e18, user);
 
-        vm.expectRevert("invalidAddress()");
+        vm.expectRevert(NdiFiVault.InvalidAddress.selector);
         vault.withdraw(1 * 1e18, user, address(0)); // we can withdraw from address zero because address 0 can't even deposit...
     }
 
     function testRevert_MintZeroShares() public {
         vm.startPrank(user);
         mockDai.approve(address(vault), 10 * 1e18);
-        vm.expectRevert("invalidDepositAmount()");
+        vm.expectRevert(NdiFiVault.InvalidDepositAmount.selector);
         vault.mint(0, user);
     }
 
     function testRevert_MintToZeroAddress() public {
         vm.startPrank(user);
         mockDai.approve(address(vault), 10 * 1e18);
-        vm.expectRevert("invalidAddress()");
+        vm.expectRevert(NdiFiVault.InvalidAddress.selector);
         vault.mint(1 * 1e18, address(0));
     }
 
@@ -88,7 +88,7 @@ contract NdiFiVaultTest is Test {
         vm.startPrank(user);
         mockDai.approve(address(vault), 10 * 1e18);
         vault.deposit(10 * 1e18, user);
-        vm.expectRevert("invalidAmount()");
+        vm.expectRevert(NdiFiVault.InvalidAmount.selector);
         vault.redeem(0, user, user);
     }
 
@@ -96,7 +96,7 @@ contract NdiFiVaultTest is Test {
         vm.startPrank(user);
         mockDai.approve(address(vault), 10 * 1e18);
         vault.deposit(10 * 1e18, user);
-        vm.expectRevert("invalidAddress()");
+        vm.expectRevert(NdiFiVault.InvalidAddress.selector);
         vault.redeem(1 * 1e18, address(0), user);
     }
 
@@ -107,7 +107,7 @@ contract NdiFiVaultTest is Test {
     function testRevertStakingCapExceeded() public {
         vm.startPrank(user);
         mockDai.approve(address(vault), type(uint256).max);
-        vm.expectRevert(NdiFiVault.stakingCapExceeded.selector);
+        vm.expectRevert(NdiFiVault.StakingCapExceeded.selector);
         vault.deposit(100_001 * 1e18, user);
     }
 
@@ -122,7 +122,7 @@ contract NdiFiVaultTest is Test {
         vm.startPrank(user);
         mockDai.approve(address(vault), 10 * 1e18);
 
-        vm.expectRevert("underMaintenance()");
+        vm.expectRevert(NdiFiVault.UnderMaintenance.selector);
         vault.deposit(10 * 1e18, user);
 
         // Deposit one so user has shares
@@ -136,13 +136,13 @@ contract NdiFiVaultTest is Test {
         vault.pauseVault();
         vm.startPrank(user);
 
-        vm.expectRevert("underMaintenance()");
+        vm.expectRevert(NdiFiVault.UnderMaintenance.selector);
         vault.withdraw(1 * 1e18, user, user);
 
-        vm.expectRevert("underMaintenance()");
+        vm.expectRevert(NdiFiVault.UnderMaintenance.selector);
         vault.mint(1 * 1e18, user);
 
-        vm.expectRevert("underMaintenance()");
+        vm.expectRevert(NdiFiVault.UnderMaintenance.selector);
         vault.redeem(1 * 1e18, user, user);
     }
 
@@ -206,7 +206,7 @@ contract NdiFiVaultTest is Test {
     // setStakingCap edge
     // ----------------------------------
     function testRevert_setStakingCapZero() public {
-        vm.expectRevert("invalidAmount()");
+        vm.expectRevert(NdiFiVault.InvalidAmount.selector);
         vault.setStakingCap(0);
     }
 
@@ -276,7 +276,7 @@ contract NdiFiVaultTest is Test {
     // Misc: Can't set zero DAI address at construction
     // ----------------------------------
     function testRevert_ZeroAssetOnDeploy() public {
-        vm.expectRevert("invalidAddress()");
+        vm.expectRevert(NdiFiVault.InvalidAddress.selector);
         new NdiFiVault(address(0), admin);
     }
 
@@ -285,7 +285,7 @@ contract NdiFiVaultTest is Test {
     // ----------------------------------
 
     function testRevert_EmergencyWithdrawToZeroAddress() public {
-        vm.expectRevert("invalidAddress()");
+        vm.expectRevert(NdiFiVault.InvalidAddress.selector);
         vault.emergencyWithdraw(address(0), admin);
     }
 
@@ -302,7 +302,7 @@ contract NdiFiVaultTest is Test {
     }
 
     function testRevert_EmergencyRedeemToZeroAddress() public {
-        vm.expectRevert("invalidAddress()");
+        vm.expectRevert(NdiFiVault.InvalidAddress.selector);
         vault.emergencyRedeem(user, address(0));
     }
 
@@ -330,8 +330,48 @@ contract NdiFiVaultTest is Test {
 
         vm.startPrank(user);
         mockDai.approve(address(vault), 1 * 1e18);
-        vm.expectRevert("stakingCapExceeded()");
+        vm.expectRevert(NdiFiVault.StakingCapExceeded.selector);
         vault.deposit(1 * 1e18, user);
+    }
+
+    // ----------------------------------
+    // Events (PascalCase)
+    // ----------------------------------
+    function testEmit_Deposited() public {
+        vm.startPrank(user);
+        mockDai.approve(address(vault), 10 * 1e18);
+
+        vm.expectEmit(true, true, false, true, address(vault));
+        emit NdiFiVault.Deposited(user, user, 10 * 1e18, 10 * 1e18);
+        vault.deposit(10 * 1e18, user);
+        vm.stopPrank();
+    }
+
+    function testEmit_Withdrawn() public {
+        vm.startPrank(user);
+        mockDai.approve(address(vault), 10 * 1e18);
+        vault.deposit(10 * 1e18, user);
+
+        vm.expectEmit(true, true, false, true, address(vault));
+        emit NdiFiVault.Withdrawn(user, user, user, 10 * 1e18, 10 * 1e18);
+        vault.withdraw(10 * 1e18, user, user);
+        vm.stopPrank();
+    }
+
+    function testEmit_VaultPausedAndUnpaused() public {
+        vm.expectEmit(true, false, false, true, address(vault));
+        emit NdiFiVault.VaultPaused(admin);
+        vault.pauseVault();
+
+        vm.expectEmit(true, false, false, true, address(vault));
+        emit NdiFiVault.VaultUnpaused(admin);
+        vault.unpauseVault();
+    }
+
+    function testEmit_StakingCapUpdated() public {
+        vm.expectEmit(false, false, false, true, address(vault));
+        emit NdiFiVault.StakingCapUpdated(vault.stakingCap(), 500 * 1e18);
+        vault.setStakingCap(500 * 1e18);
     }
 }
 

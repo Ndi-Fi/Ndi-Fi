@@ -13,7 +13,7 @@ Open the [published contract reference](https://adams813.github.io/Ndi-Fi/) to b
 
 - [NdiFiLending](src/NdiFiLending.sol/contract.NdiFiLending.md) — collateralized lending market
 - [NdiStaking](src/NdiFiStaking.sol/contract.NdiStaking.md) — staking and reward distribution
-- [NdiFiVault](src/NdiFiVault.sol/contract.NdiFiVault.md) — ERC-4626 liquidity vault
+- [NdiFiVault](src/NdiFiVault.sol/contract.NdiFiVault.md) — ERC-4626 liquidity vault (custom errors and events use PascalCase names, e.g. `UnderMaintenance`, `Deposited`)
 - [NdiPoint](src/NdiPoint.sol/contract.NdiPoint.md) — reward points ERC-20
 - [NdiPointIntegrationExample](src/NdiPointIntegrationExample.sol/contract.NdiPointIntegrationExample.md) — integration example
 - [MockDAI](src/testMockDai.sol/contract.MockDAI.md) — local test token

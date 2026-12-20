@@ -269,7 +269,38 @@ The Stellar port defers oracle integration to a dedicated design phase
 created). The planned oracle is **Reflector** (SEP-40), which provides
 asset-price feeds natively on Stellar.
 
-## 8. Upgrade and admin policy
+## 8. Stellar vs Solidity behaviour comparison
+
+One row per contract feature. "Solidity" refers to the contracts in `src/`;
+"Stellar" refers to the Soroban crates in `stellar/contracts/`. Links point at
+the source files that implement each behaviour.
+
+| Feature | Solidity (`src/`) | Stellar (`stellar/contracts/`) |
+|---|---|---|
+| Token decimals | 18 decimals for NDI ([`NdiPoint.sol`](../../src/NdiPoint.sol)) | 7 decimals for NDI, matching Stellar convention; vault shares inherit the asset's decimals ([`ndi_token`](../../stellar/contracts/ndi_token/src/lib.rs), [`ndi_lending`](../../stellar/contracts/ndi_lending/src/lib.rs)) |
+| Amount type | `uint256` ([`NdiPoint.sol`](../../src/NdiPoint.sol), [`NdiFiVault.sol`](../../src/NdiFiVault.sol)) | `i128` with checked math and `overflow-checks = true`; zero/negative amounts rejected ([`ndi_token`](../../stellar/contracts/ndi_token/src/lib.rs), [`ndi_lending`](../../stellar/contracts/ndi_lending/src/lib.rs)) |
+| Access control | `Ownable` plus `AccessControl` roles (`MINTER_ROLE`, `PAUSER_ROLE`, …) ([`NdiPoint.sol`](../../src/NdiPoint.sol)) | Single OZ `Ownable` owner with two-step transfer; no roles ([`ndi_token`](../../stellar/contracts/ndi_token/src/lib.rs), [`ndi_lending`](../../stellar/contracts/ndi_lending/src/lib.rs), [`ndi_staking`](../../stellar/contracts/ndi_staking/src/lib.rs)) |
+| Admin transfer | `transferOwnership` (single step) ([`NdiPoint.sol`](../../src/NdiPoint.sol)) | `propose_admin` / `accept_admin` two-step flow plus owner-only `set_admin` ([`ndi_token`](../../stellar/contracts/ndi_token/src/lib.rs)) |
+| Upgrades | None in code (README mentions proxies) | In-place `upgrade(wasm_hash)`, owner only, via OZ `Upgradeable` ([`ndi_token`](../../stellar/contracts/ndi_token/src/lib.rs), [`ndi_lending`](../../stellar/contracts/ndi_lending/src/lib.rs), [`ndi_staking`](../../stellar/contracts/ndi_staking/src/lib.rs)) |
+| Initialisation | `initialize()` on `NdiFiLending` ([`NdiFiLending.sol`](../../src/NdiFiLending.sol)) | `__constructor` on every contract ([`ndi_token`](../../stellar/contracts/ndi_token/src/lib.rs), [`ndi_lending`](../../stellar/contracts/ndi_lending/src/lib.rs), [`ndi_staking`](../../stellar/contracts/ndi_staking/src/lib.rs)) |
+| Vault asset | DAI only ([`NdiFiVault.sol`](../../src/NdiFiVault.sol)) | Any SEP-41 asset set at deploy (XLM or USDC via SAC) ([`ndi_lending`](../../stellar/contracts/ndi_lending/src/lib.rs)) |
+| Borrower model | `authorizedLendingContract` hook; `withdrawForLoan` sends funds out and `totalAssets` drops ([`NdiFiVault.sol`](../../src/NdiFiVault.sol)) | Single owner-approved `borrower`; `borrow` records debt that counts in `total_assets`, `repay` returns funds to the vault ([`ndi_lending`](../../stellar/contracts/ndi_lending/src/lib.rs)) |
+| Interest | None in the vault; only a one-time origination fee in lending ([`NdiFiLending.sol`](../../src/NdiFiLending.sol)) | Fixed APR scaled by `1e7`, simple interest capitalised when debt is touched ([`interest.rs`](../../stellar/contracts/ndi_lending/src/interest.rs)) |
+| Deposit cap | Enforced in `deposit` only, not `mint` ([`NdiFiVault.sol`](../../src/NdiFiVault.sol)) | Enforced in both `deposit` and `mint` against total managed assets ([`ndi_lending`](../../stellar/contracts/ndi_lending/src/lib.rs)) |
+| Pause behaviour | Blocks vault operations; `max_*` ignore pause ([`NdiFiVault.sol`](../../src/NdiFiVault.sol)) | `max_*` return 0 while paused; `repay` and staking `emergency_withdraw` stay open ([`ndi_lending`](../../stellar/contracts/ndi_lending/src/lib.rs), [`ndi_staking`](../../stellar/contracts/ndi_staking/src/lib.rs)) |
+| Emergency withdraw (vault) | Callable any time, sends to `_initialOwner` ([`NdiFiVault.sol`](../../src/NdiFiVault.sol)) | Owner only and only while paused, sends to `to` ([`ndi_lending`](../../stellar/contracts/ndi_lending/src/lib.rs)) |
+| Forced redeem | `emergencyRedeem(from, to)` ([`NdiFiVault.sol`](../../src/NdiFiVault.sol)) | Removed ([`ndi_lending`](../../stellar/contracts/ndi_lending/src/lib.rs)) |
+| Staking token | Single ERC-20 deposited into the vault ([`NdiFiStaking.sol`](../../src/NdiFiStaking.sol)) | LP token held by the staking contract; no vault routing ([`ndi_staking`](../../stellar/contracts/ndi_staking/src/lib.rs)) |
+| Staking rewards | Paid from contract balance; no funding function ([`NdiFiStaking.sol`](../../src/NdiFiStaking.sol)) | Explicit `fund_rewards` + `reward_pool`; stake and reward token must differ ([`ndi_staking`](../../stellar/contracts/ndi_staking/src/lib.rs)) |
+| Staking cooldown | Hard-coded 21-day `WITHDRAW_WAIT` ([`NdiFiStaking.sol`](../../src/NdiFiStaking.sol)) | `cooldown` constructor argument (deploy default: 21 days); rewards keep accruing during cooldown ([`ndi_staking`](../../stellar/contracts/ndi_staking/src/lib.rs)) |
+| Staking emergency exit | None ([`NdiFiStaking.sol`](../../src/NdiFiStaking.sol)) | `emergency_withdraw` returns principal at any time, rewards forfeited ([`ndi_staking`](../../stellar/contracts/ndi_staking/src/lib.rs)) |
+| Stake record after exit | Kept with `withdrawn = true` ([`NdiFiStaking.sol`](../../src/NdiFiStaking.sol)) | Deleted; `get_stake` returns `None` ([`ndi_staking`](../../stellar/contracts/ndi_staking/src/lib.rs)) |
+| Permit | EIP-2612 `permit` / `nonces` ([`NdiPoint.sol`](../../src/NdiPoint.sol)) | Not needed; Soroban auth lets users sign `approve`/`transfer` directly ([`ndi_token`](../../stellar/contracts/ndi_token/src/lib.rs)) |
+| Price oracles | Chainlink feeds in lending ([`NdiFiLending.sol`](../../src/NdiFiLending.sol)) | None in the MVP; Reflector (SEP-40) planned ([`ORACLE.md`](ORACLE.md)) |
+| Reentrancy guards | `nonReentrant` ([`NdiFiVault.sol`](../../src/NdiFiVault.sol)) | Not needed; Soroban forbids re-entrant calls ([`ndi_lending`](../../stellar/contracts/ndi_lending/src/lib.rs)) |
+
+## 9. Upgrade and admin policy
+=======
 
 Every Soroban contract in `stellar/contracts/` (`ndi_token`, `ndi_lending`,
 `ndi_staking`) exposes the same admin surface. All admin entry points are
@@ -277,7 +308,8 @@ Every Soroban contract in `stellar/contracts/` (`ndi_token`, `ndi_lending`,
 invocation (`operator.require_auth()`), otherwise the call traps with
 `Unauthorized`.
 
-### 8.1 Two-step admin transfer
+### 9.1 Two-step admin transfer
+=======
 
 Admin rights are never moved in a single call. The flow is:
 
@@ -295,7 +327,8 @@ uncontrolled address. A proposal can be overwritten by a later
 `propose_admin` from the current owner, and the owner can always keep
 control until the proposed admin accepts.
 
-### 8.2 `set_admin` and `upgrade` restrictions
+### 9.2 `set_admin` and `upgrade` restrictions
+=======
 
 - `set_admin(new_admin, operator)` is owner-only and is the low-level setter
   used by the two-step flow; it must never be callable by a non-owner.
@@ -305,7 +338,8 @@ control until the proposed admin accepts.
 - Both functions are covered by tests that assert a non-owner call traps and
   that the owner call succeeds and emits the expected event.
 
-### 8.3 Events
+### 9.3 Events
+=======
 
 | Event | Emitted by | Payload |
 |---|---|---|
@@ -316,7 +350,8 @@ control until the proposed admin accepts.
 Indexers and monitoring should watch these events to track admin changes and
 deployments.
 
-### 8.4 Storage compatibility requirements
+### 9.4 Storage compatibility requirements
+=======
 
 Soroban upgrades keep the existing contract storage, so a new WASM must be
 **storage-compatible** with the data already on chain:
@@ -331,7 +366,8 @@ Soroban upgrades keep the existing contract storage, so a new WASM must be
 - Any change to constructor/`__constructor` arguments does not affect already
   deployed instances — initialisation state lives in storage.
 
-### 8.5 Migration procedure for incompatible storage changes
+### 9.5 Migration procedure for incompatible storage changes
+=======
 
 When a change cannot be made storage-compatible:
 
