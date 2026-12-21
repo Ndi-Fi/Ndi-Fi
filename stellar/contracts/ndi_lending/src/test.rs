@@ -482,8 +482,27 @@ fn utilization_view() {
     deposit(&s, 100 * UNIT);
     assert_eq!(s.vault.utilization(), 0);
     s.vault.set_borrower(&Some(s.borrower.clone()));
-    s.vault.borrow(&(25 * UNIT));
-    assert_eq!(s.vault.utilization(), 2_500_000);
+    s.vault.borrow(&(50 * UNIT));
+    assert_eq!(s.vault.utilization(), 5_000_000);
+    s.vault.repay(&s.borrower, &(50 * UNIT));
+    s.vault.borrow(&(100 * UNIT));
+    assert_eq!(s.vault.utilization(), 10_000_000);
+}
+
+#[test]
+fn share_price_never_decreases_with_accrued_interest() {
+    let s = setup();
+    deposit(&s, 1_000 * UNIT);
+    s.vault.set_borrower(&Some(s.borrower.clone()));
+    s.vault.borrow(&(1_000 * UNIT));
+
+    let mut previous = s.vault.convert_to_assets(&UNIT);
+    for elapsed in [1, 60, 86_400, 30 * 86_400, SECONDS_PER_YEAR] {
+        advance(&s, elapsed);
+        let current = s.vault.convert_to_assets(&UNIT);
+        assert!(current >= previous);
+        previous = current;
+    }
 }
 
 #[test]
