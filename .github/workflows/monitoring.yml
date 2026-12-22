@@ -27,12 +27,21 @@ jobs:
         uses: actions/github-script@v7
         with:
           script: |
-            const title = `🚨 Deploy failure: ${context.workflow} run #${context.runNumber}`;
+            const wr = context.payload.workflow_run;
+            const failedWorkflow = wr?.name ?? context.workflow;
+            const failedRunNumber = wr?.run_number ?? context.runNumber;
+            const failedRunId = wr?.id ?? context.runId;
+            const failedBranch = wr?.head_branch ?? context.ref;
+            const failedActor = wr?.actor?.login ?? context.actor;
+            const failedSha = wr?.head_sha ? `\n**Commit:** ${wr.head_sha}` : '';
+            const runUrl = `https://github.com/${context.repo.owner}/${context.repo.repo}/actions/runs/${failedRunId}`;
+
+            const title = `🚨 Deploy failure: ${failedWorkflow} run #${failedRunNumber}`;
             const body = [
-              `**Workflow:** ${context.workflow}`,
-              `**Run:** [${context.runNumber}](https://github.com/${context.repo.owner}/${context.repo.repo}/actions/runs/${context.runId})`,
-              `**Branch:** ${context.ref}`,
-              `**Triggered by:** ${context.actor}`,
+              `**Workflow:** ${failedWorkflow}`,
+              `**Run:** [#${failedRunNumber}](${runUrl})`,
+              `**Branch:** ${failedBranch}`,
+              `**Triggered by:** ${failedActor}${failedSha}`,
               '',
               '## Key metrics to check',
               '| Metric | Description | Threshold |',
