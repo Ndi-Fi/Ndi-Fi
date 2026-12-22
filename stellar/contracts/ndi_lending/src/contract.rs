@@ -16,12 +16,11 @@ use stellar_tokens::{
     },
     vault::{emit_deposit, emit_withdraw, FungibleVault, Vault},
 };
+use ndi_common::extend_instance as _extend_instance;
 
 use crate::{errors::LendingError, interest};
 
-const DAY_IN_LEDGERS: u32 = 17_280;
-const INSTANCE_TTL_THRESHOLD: u32 = 7 * DAY_IN_LEDGERS;
-const INSTANCE_TTL_EXTEND_TO: u32 = 30 * DAY_IN_LEDGERS;
+// TTL constants are now sourced from ndi_common (issue #376).
 
 /// Virtual-share offset passed to the OpenZeppelin vault. 0 keeps share
 /// decimals equal to the asset's decimals; the vault still adds one virtual
@@ -146,9 +145,7 @@ pub struct NdiLending;
 // ---------------------------------------------------------------------------
 
 fn extend_instance(e: &Env) {
-    e.storage()
-        .instance()
-        .extend_ttl(INSTANCE_TTL_THRESHOLD, INSTANCE_TTL_EXTEND_TO);
+    _extend_instance(e);
 }
 
 fn fail(e: &Env, err: LendingError) -> ! {

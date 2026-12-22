@@ -21,6 +21,7 @@ stellar-macros = "=0.8.0"
 ndi-token = { path = "contracts/ndi_token" }
 ndi-lending = { path = "contracts/ndi_lending" }
 ndi-staking = { path = "contracts/ndi_staking" }
+ndi-common = { path = "contracts/ndi_common" }
 
 # Deterministic release profile used for all ndi_* wasm artifacts.
 # - opt-level = "z": size-optimized codegen
