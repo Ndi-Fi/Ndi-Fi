@@ -36,4 +36,8 @@ pub enum LendingError {
     MathOverflow = 12,
     /// Caller is not the single owner-approved borrower.
     UnauthorizedBorrower = 13,
+    /// `accept_admin` called without a pending admin proposal.
+    NoPendingAdmin = 14,
+    /// Operator is not the current owner.
+    Unauthorized = 15,
 }
