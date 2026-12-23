@@ -180,7 +180,7 @@ fn read_borrower(e: &Env) -> Option<Address> {
 }
 
 fn read_pending_admin(e: &Env) -> Option<Address> {
-    e.storage().instance().get(&DataKey::PendingAdmin)
+    ndi_common::admin_transfer::read_pending(e)
 }
 
 /// Debt including interest accrued since the last write. Read-only.
@@ -520,7 +520,7 @@ impl NdiLending {
 
     /// Returns the pending admin awaiting acceptance, if any.
     pub fn pending_admin(e: &Env) -> Option<Address> {
-        read_pending_admin(e)
+        ndi_common::admin_transfer::read_pending(e)
     }
 
     /// Returns the crate version this contract was built from.
@@ -529,12 +529,11 @@ impl NdiLending {
     }
 
     /// First step of a two-step admin transfer. Current owner only.
+    /// Delegates to `ndi_common::admin_transfer::propose` (#377).
     #[only_owner]
     pub fn propose_admin(e: &Env, new_admin: Address) {
         let current_admin = ownable::get_owner(e);
-        e.storage()
-            .instance()
-            .set(&DataKey::PendingAdmin, &new_admin);
+        ndi_common::admin_transfer::propose(e, &new_admin);
         AdminProposed {
             current_admin,
             pending_admin: new_admin,
@@ -544,13 +543,12 @@ impl NdiLending {
     }
 
     /// Second step of a two-step admin transfer. Only the pending admin may
-    /// accept, and must authorise the call.
+    /// accept. Delegates to `ndi_common::admin_transfer::set` (#377).
     pub fn accept_admin(e: &Env) -> Result<(), LendingError> {
-        let pending = read_pending_admin(e).ok_or(LendingError::NoPendingAdmin)?;
+        let pending = ndi_common::admin_transfer::read_pending(e)
+            .ok_or(LendingError::NoPendingAdmin)?;
         pending.require_auth();
-        let old_admin = ownable::get_owner(e);
-        ownable::set_owner(e, &pending);
-        e.storage().instance().remove(&DataKey::PendingAdmin);
+        let old_admin = ndi_common::admin_transfer::set(e, &pending);
         AdminChanged {
             old_admin: Some(old_admin),
             new_admin: pending,
@@ -560,30 +558,30 @@ impl NdiLending {
         Ok(())
     }
 
-    /// Directly sets the admin/owner. Owner only, with explicit auth check.
+    /// Directly sets the admin/owner. Owner only.
+    /// Delegates to `ndi_common::admin_transfer::set` (#377).
     #[only_owner]
     pub fn set_admin(e: &Env, new_admin: Address) {
         let current_admin = ownable::get_owner(e);
         current_admin.require_auth();
-        ownable::set_owner(e, &new_admin);
-        e.storage().instance().remove(&DataKey::PendingAdmin);
+        let old = ndi_common::admin_transfer::set(e, &new_admin);
         AdminChanged {
-            old_admin: Some(current_admin),
+            old_admin: Some(old),
             new_admin,
         }
         .publish(e);
         extend_instance(e);
     }
 
-    /// Transfers ownership directly. Owner only, with explicit auth check.
+    /// Transfers ownership directly. Owner only.
+    /// Delegates to `ndi_common::admin_transfer::set` (#377).
     #[only_owner]
     pub fn transfer_ownership(e: &Env, new_owner: Address) {
         let current_admin = ownable::get_owner(e);
         current_admin.require_auth();
-        ownable::set_owner(e, &new_owner);
-        e.storage().instance().remove(&DataKey::PendingAdmin);
+        let old = ndi_common::admin_transfer::set(e, &new_owner);
         AdminChanged {
-            old_admin: Some(current_admin),
+            old_admin: Some(old),
             new_admin: new_owner,
         }
         .publish(e);

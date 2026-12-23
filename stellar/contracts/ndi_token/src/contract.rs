@@ -19,6 +19,7 @@ use ndi_common::{
     extend_persistent,
     PERSISTENT_TTL_THRESHOLD,
     PERSISTENT_TTL_EXTEND_TO,
+    admin_transfer,
 };
 
 /// Stellar assets conventionally use 7 decimals (the Solidity token used 18).
@@ -273,17 +274,15 @@ impl NdiToken {
 
     /// Returns the pending admin address, if a transfer is in progress.
     pub fn pending_admin(e: &Env) -> Option<Address> {
-        e.storage().instance().get(&DataKey::PendingAdmin)
+        admin_transfer::read_pending(e)
     }
 
-    /// First step of the two-step admin transfer. Owner only. Stores the
-    /// proposed admin in temporary storage (short-lived until accepted) and
-    /// emits `AdminProposed`.
+    /// First step of the two-step admin transfer. Owner only.
+    /// Delegates to `ndi_common::admin_transfer::propose` (#377).
     #[only_owner]
     pub fn propose_admin(e: &Env, new_admin: Address) {
         let current = ownable::get_owner(e);
-        e.storage().temporary().set(&DataKey::PendingAdmin, &new_admin);
-        ndi_common::extend_temporary(e, &DataKey::PendingAdmin);
+        admin_transfer::propose(e, &new_admin);
         AdminProposed {
             current_admin: current,
             pending_admin: new_admin,
@@ -293,17 +292,11 @@ impl NdiToken {
     }
 
     /// Second step of the two-step admin transfer. Only the pending admin may
-    /// accept. Emits `AdminChanged`.
+    /// accept. Delegates to `ndi_common::admin_transfer::accept` (#377).
     pub fn accept_admin(e: &Env) {
-        let pending: Address = e
-            .storage()
-            .temporary()
-            .get(&DataKey::PendingAdmin)
-            .expect("no pending admin");
+        let pending = admin_transfer::read_pending(e).expect("no pending admin");
         pending.require_auth();
-        let old_admin = ownable::get_owner(e);
-        e.storage().temporary().remove(&DataKey::PendingAdmin);
-        ownable::set_owner(e, &pending);
+        let old_admin = admin_transfer::set(e, &pending);
         AdminChanged {
             old_admin,
             new_admin: pending,
@@ -312,11 +305,11 @@ impl NdiToken {
         extend_instance(e);
     }
 
-    /// Directly transfers ownership. Owner only. Emits `AdminChanged`.
+    /// Directly transfers ownership. Owner only.
+    /// Delegates to `ndi_common::admin_transfer::set` (#377).
     #[only_owner]
     pub fn set_admin(e: &Env, new_admin: Address) {
-        let old_admin = ownable::get_owner(e);
-        ownable::set_owner(e, &new_admin);
+        let old_admin = admin_transfer::set(e, &new_admin);
         AdminChanged {
             old_admin,
             new_admin,

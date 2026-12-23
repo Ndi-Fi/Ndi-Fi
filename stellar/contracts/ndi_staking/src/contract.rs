@@ -12,6 +12,7 @@ use ndi_common::{
     extend_instance as _extend_instance,
     extend_persistent,
     extend_temporary,
+    admin_transfer,
 };
 
 use crate::errors::StakingError;
@@ -280,15 +281,15 @@ fn clear_pending_unstake(e: &Env, user: &Address) {
 }
 
 fn read_pending_admin(e: &Env) -> Option<Address> {
-    e.storage().instance().get(&DataKey::PendingAdmin)
+    admin_transfer::read_pending(e)
 }
 
 fn write_pending_admin(e: &Env, admin: &Address) {
-    e.storage().instance().set(&DataKey::PendingAdmin, admin);
+    admin_transfer::write_pending(e, admin);
 }
 
 fn clear_pending_admin(e: &Env) {
-    e.storage().instance().remove(&DataKey::PendingAdmin);
+    admin_transfer::clear_pending(e);
 }
 
 fn pending_for(e: &Env, cfg: &Config, stake: &StakeInfo) -> Result<i128, StakingError> {
@@ -556,14 +557,15 @@ impl NdiStaking {
 
     /// Returns the pending admin, if a two-step transfer is in flight.
     pub fn pending_admin(e: &Env) -> Option<Address> {
-        read_pending_admin(e)
+        admin_transfer::read_pending(e)
     }
 
     /// First step of a two-step admin transfer. Current owner only.
+    /// Delegates to `ndi_common::admin_transfer::propose` (#377).
     #[only_owner]
     pub fn propose_admin(e: &Env, new_admin: Address) {
         let current = ownable::get_owner(e);
-        write_pending_admin(e, &new_admin);
+        admin_transfer::propose(e, &new_admin);
         extend_instance(e);
         AdminProposed {
             current_admin: current,
@@ -573,14 +575,12 @@ impl NdiStaking {
     }
 
     /// Second step of a two-step admin transfer. Only the proposed admin may
-    /// accept.
+    /// accept. Delegates to `ndi_common::admin_transfer::set` (#377).
     pub fn accept_admin(e: &Env) {
-        let pending = read_pending_admin(e)
+        let pending = admin_transfer::read_pending(e)
             .unwrap_or_else(|| panic_with_error!(e, StakingError::Unauthorized));
         pending.require_auth();
-        let old = ownable::get_owner(e);
-        clear_pending_admin(e);
-        ownable::set_owner(e, &pending);
+        let old = admin_transfer::set(e, &pending);
         extend_instance(e);
         AdminChanged {
             old_admin: old,
@@ -589,12 +589,11 @@ impl NdiStaking {
         .publish(e);
     }
 
-    /// Directly replaces the admin. Current owner only. Emits `AdminChanged`.
+    /// Directly replaces the admin. Current owner only.
+    /// Delegates to `ndi_common::admin_transfer::set` (#377).
     #[only_owner]
     pub fn set_admin(e: &Env, new_admin: Address) {
-        let old = ownable::get_owner(e);
-        clear_pending_admin(e);
-        ownable::set_owner(e, &new_admin);
+        let old = admin_transfer::set(e, &new_admin);
         extend_instance(e);
         AdminChanged {
             old_admin: old,
@@ -603,12 +602,11 @@ impl NdiStaking {
         .publish(e);
     }
 
-    /// Directly transfers ownership. Current owner only. Emits `AdminChanged`.
+    /// Directly transfers ownership. Current owner only.
+    /// Delegates to `ndi_common::admin_transfer::set` (#377).
     #[only_owner]
     pub fn transfer_ownership(e: &Env, new_owner: Address) {
-        let old = ownable::get_owner(e);
-        clear_pending_admin(e);
-        ownable::set_owner(e, &new_owner);
+        let old = admin_transfer::set(e, &new_owner);
         extend_instance(e);
         AdminChanged {
             old_admin: old,

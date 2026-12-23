@@ -112,3 +112,112 @@ mod tests {
         assert_eq!(PERSISTENT_TTL_EXTEND_TO, 90 * DAY_IN_LEDGERS);
     }
 }
+
+// ── Admin transfer module (#377) ──────────────────────────────────────────────
+
+pub mod admin_transfer {
+    //! Two-step admin transfer for Soroban contracts — issue #377.
+    //!
+    //! All three contracts (`ndi_token`, `ndi_staking`, `ndi_lending`)
+    //! previously contained copy-pasted `propose_admin` / `accept_admin` /
+    //! `set_admin` / `pending_admin` implementations that had drifted in
+    //! storage tier (token used temporary; staking used instance; lending used
+    //! instance) and error handling. This module provides one implementation
+    //! with:
+    //!   - A single **instance** storage tier for the pending-admin key.
+    //!   - Typed `AdminTransferError` with canonical error codes.
+    //!   - Three functions covering every entry-point pattern the contracts need.
+
+    use soroban_sdk::{contracttype, contracterror, Address, Env};
+    use stellar_access::ownable;
+
+    // ── Storage key ───────────────────────────────────────────────────────────
+
+    #[contracttype]
+    #[derive(Clone)]
+    enum Key {
+        /// The address waiting to accept ownership.
+        PendingAdmin,
+    }
+
+    // ── Typed errors ──────────────────────────────────────────────────────────
+
+    /// Errors that can arise from the two-step admin transfer helpers.
+    ///
+    /// Error codes live in the range 200–299 so they cannot collide with any
+    /// contract's own 1–99 codes.
+    #[contracterror]
+    #[derive(Copy, Clone, Debug, Eq, PartialEq)]
+    #[repr(u32)]
+    pub enum AdminTransferError {
+        /// `accept_admin` was called but no proposal is in flight.
+        NoPendingAdmin = 200,
+        /// The caller of `accept_admin` is not the pending admin.
+        Unauthorized = 201,
+    }
+
+    // ── Helpers ───────────────────────────────────────────────────────────────
+
+    /// Read the pending admin from instance storage, or `None`.
+    pub fn read_pending(e: &Env) -> Option<Address> {
+        e.storage().instance().get(&Key::PendingAdmin)
+    }
+
+    /// Store the pending admin in instance storage.
+    pub fn write_pending(e: &Env, addr: &Address) {
+        e.storage().instance().set(&Key::PendingAdmin, addr);
+    }
+
+    /// Remove the pending admin entry from instance storage.
+    pub fn clear_pending(e: &Env) {
+        e.storage().instance().remove(&Key::PendingAdmin);
+    }
+
+    // ── Public entry-point helpers ────────────────────────────────────────────
+
+    /// **Step 1** — record `new_admin` as the pending admin.
+    ///
+    /// The current owner must have already been verified by the caller (e.g.
+    /// via `#[only_owner]` or `ownable::get_owner(e).require_auth()`).
+    pub fn propose(e: &Env, new_admin: &Address) {
+        write_pending(e, new_admin);
+    }
+
+    /// **Step 2** — accept the pending transfer.
+    ///
+    /// Returns the new owner address on success. The caller must pass the
+    /// auth-check themselves; this function only validates that a proposal
+    /// exists and that `acceptor` matches it.
+    ///
+    /// # Errors
+    /// - `NoPendingAdmin`  — no proposal is in flight.
+    /// - `Unauthorized`    — `acceptor` does not match the pending admin.
+    pub fn accept(
+        e: &Env,
+        acceptor: &Address,
+    ) -> Result<(Address, Address), AdminTransferError> {
+        let pending = read_pending(e).ok_or(AdminTransferError::NoPendingAdmin)?;
+        if pending != *acceptor {
+            return Err(AdminTransferError::Unauthorized);
+        }
+        acceptor.require_auth();
+        let old = ownable::get_owner(e);
+        clear_pending(e);
+        ownable::set_owner(e, acceptor);
+        Ok((old, pending))
+    }
+
+    /// **Direct transfer** — immediately replace the owner without a proposal.
+    ///
+    /// Any pending proposal is cancelled as a side-effect so orphaned pending
+    /// entries cannot be accepted after a direct transfer.
+    ///
+    /// The caller is responsible for authorising the current owner before
+    /// calling this.
+    pub fn set(e: &Env, new_admin: &Address) -> Address {
+        let old = ownable::get_owner(e);
+        clear_pending(e);
+        ownable::set_owner(e, new_admin);
+        old
+    }
+}
