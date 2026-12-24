@@ -99,7 +99,7 @@ contract NdiStaking is Ownable, ReentrancyGuard {
     /// @notice Emitted when the owner skims vault profits.
     /// @param to Address receiving the profits.
     /// @param amount Amount of underlying assets withdrawn.
-    event ProfitsSkimmed(address to, uint256 amount);
+    event ProfitsSkimmed(address indexed to, uint256 amount);
 
     /// @notice Deploys the staking contract.
     /// @param _stakeToken Address of the ERC-20 token accepted as a stake.

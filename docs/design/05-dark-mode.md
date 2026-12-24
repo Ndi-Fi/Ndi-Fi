@@ -14,7 +14,8 @@ theme-specific code.
 | Tokens | `web/design-tokens/tokens.{js,css}` | Semantic colours with paired light/dark values |
 | Contrast audit | `web/design-tokens/contrast.js` | WCAG 2.x ratio maths + every fg/bg pair the UI renders, grouped by screen |
 | Contrast test | `web/design-tokens/contrast.test.js` | Fails CI if any pair drops below AA in either theme |
-| Theme runtime | `web/theme/theme.js` | Stored preference, `system`/`dark`/`light`, no-flash init script |
+| Theme runtime | `web/theme/theme.js` | Stored preference, `system`/`dark`/`light`, no-flash init script, system/cross-tab watcher |
+| Theme toggle | `web/theme/ndi-theme-toggle.js` | `<ndi-theme-toggle>`: persisted system → dark → light button |
 
 ## Rules
 
@@ -102,6 +103,11 @@ Preferences are `system` (default), `dark` and `light`. `system` leaves
 explicit choice is stored in `localStorage` (`ndi-theme`) and stamped as
 `<html data-theme="…">`.
 
+Whatever the preference, the *resolved* theme is also set as a `dark` or
+`light` class on `<html>`. Tailwind is configured with the `class` dark-mode
+strategy (`web/design-tokens/tailwind.config.js`), so `dark:` utilities follow
+the system theme as well as an explicit choice.
+
 To avoid painting the wrong theme first, the stored choice is applied by a tiny
 **synchronous inline script in `<head>`, before the stylesheet**:
 
@@ -121,13 +127,16 @@ To avoid painting the wrong theme first, the stored choice is applied by a tiny
 - `meta[name=color-scheme]` and `style.colorScheme` keep native form controls
   and scrollbars in the right theme from the first frame.
 - `theme.test.js` runs the exact string in a VM to check it applies a stored
-  theme, ignores invalid values and survives a throwing `localStorage`.
+  theme, ignores invalid values and survives a throwing `localStorage`. It also
+  checks that every page in `web/*.html` inlines it before any stylesheet, and
+  simulates navigating between pages to check the choice carries over.
 
 Runtime API (`web/theme/theme.js`): `getThemePreference()`,
 `setThemePreference(pref)` (persists, applies and fires `ndi-theme-change`),
 `resolveTheme(pref)` (dark-first when the system preference is unknown),
-`nextPreference(pref)` for a single toggle button. `web/icons.html` shows a
-working toggle.
+`nextPreference(pref)` for a single toggle button, and `watchSystemTheme()`
+to follow OS theme changes (while on `system`) and choices made in other tabs.
+`<ndi-theme-toggle>` wraps all of this; `web/index.html` uses it.
 
 ## Checking a screen by hand
 

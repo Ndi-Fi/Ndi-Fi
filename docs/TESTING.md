@@ -125,6 +125,13 @@ function invariant_totalAssetsGEDebt() public {
 }
 ```
 
+**Existing invariant suites:**
+
+| Contract | Test contract | Invariants checked |
+|---|---|---|
+| `NdiFiVault` | `NdiFiVaultInvariantTest` | Total assets covers redeemable; shares conserved; vault backed by assets; ghost asset/share conservation |
+| `NdiPoint` | `NdiPointSupplyCapInvariantTest` | `totalSupply` never exceeds `maxSupply`; `remainingSupply` is consistent — see #398 |
+
 ### Coverage
 
 Generate an HTML coverage report:
