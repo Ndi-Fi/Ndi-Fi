@@ -35,6 +35,7 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Version
 ### Changed
 - Tailwind `darkMode` switched from `['selector', '[data-theme="dark"]']` to `'class'`; `theme.js` keeps `.dark`/`.light` on `<html>` in step with the resolved theme (#106)
 - Light-theme `success`, `warning`, `info` and `focus-ring` tokens darkened to meet WCAG AA (#147)
+- **Breaking (ABI):** `NdiFiVault` custom errors and events renamed from camelCase to PascalCase (e.g. `underMaintenance()` → `UnderMaintenance()`, `deposited()` → `Deposited()`) to match the rest of the codebase and Solidity style; tests and `docs/SOLIDITY_API.md` updated — closes #395
 
 ---
 

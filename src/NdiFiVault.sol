@@ -237,7 +237,7 @@ contract NdiFiVault is ERC4626, Ownable {
     }
 
     /// @notice Transfers the entire underlying balance to `_initialOwner` in an emergency.
-    /// @dev Only callable by the owner; emits `withdrawSuccessful` when a balance exists.
+    /// @dev Only callable by the owner; emits `WithdrawSuccessful` when a balance exists.
     /// @param to Recipient used for the zero-address check.
     /// @param _initialOwner Address receiving the recovered assets.
     function emergencyWithdraw(address to, address _initialOwner) public onlyOwner {

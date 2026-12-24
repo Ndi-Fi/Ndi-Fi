@@ -2,7 +2,7 @@
 pragma solidity ^0.8.20;
 
 import {Test, console} from "forge-std/Test.sol";
-import {NdiStaking} from "../src/NdiFiStaking.sol";
+import {NdiStaking, ProfitsSkimmed} from "../src/NdiFiStaking.sol";
 import {NdiFiVault} from "../src/NdiFiVault.sol";
 import {ERC20} from "lib/openzeppelin-contracts/contracts/token/ERC20/ERC20.sol";
 
@@ -343,12 +343,14 @@ contract NdiFiStakingTest is Test {
         vm.prank(staker1);
         stake.stake(100 * 1e18);
 
-        uint256 profit = 10 * 1e18;
-        stakeToken.mint(address(vault), profit);
+        // Add profits to vault
+        stakeToken.mint(address(vault), 10 * 1e18);
 
-        // Only verify the indexed `to` topic; skip amount data check due to 1-wei ERC4626 rounding.
-        vm.expectEmit(true, false, false, false, address(stake));
-        emit NdiStaking.ProfitsSkimmed(owner, 0); // amount placeholder; data not checked
+        uint256 expectedProfits = stake.getProfits();
+
+        vm.expectEmit(true, false, false, true, address(stake));
+        emit ProfitsSkimmed(owner, expectedProfits);
+
         vm.prank(owner);
         stake.skimProfits(owner);
     }

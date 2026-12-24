@@ -132,6 +132,22 @@ function invariant_totalAssetsGEDebt() public {
 | `NdiFiVault` | `NdiFiVaultInvariantTest` | Total assets covers redeemable; shares conserved; vault backed by assets; ghost asset/share conservation |
 | `NdiPoint` | `NdiPointSupplyCapInvariantTest` | `totalSupply` never exceeds `maxSupply`; `remainingSupply` is consistent — see #398 |
 
+#### NdiPoint supply cap invariant
+
+`test/NdiPointSupplyCap.invariant.t.sol` mirrors the Stellar supply invariant: `totalSupply()` must never exceed `maxSupply()`.
+
+- **Handler contract:** `NdiPointSupplyCapHandler` wraps `NdiPoint` and exposes bounded `mint` and `distributeRewards` actions. It tracks the acting addresses and caps fuzzed amounts so the fuzzer spends its runs on the cap boundary rather than on trivially reverting inputs.
+- **Invariant:** `invariant_totalSupplyNeverExceedsMaxSupply()` asserts `ndiPoint.totalSupply() <= ndiPoint.maxSupply()` after every call sequence.
+- **Targets:** the handler is registered via `targetContract(address(handler))` in `setUp()`, so Foundry only calls the handler's actions during the invariant campaign.
+
+Run it locally with:
+
+```bash
+forge test --match-contract NdiPointSupplyCap -vvv
+```
+
+The invariant suite is also executed by the dedicated [`.github/workflows/invariant.yml`](../.github/workflows/invariant.yml) workflow, which runs `forge test --match-path 'test/*.invariant.t.sol'` with a higher run/depth configuration than the default `test.yml` job.
+
 ### Coverage
 
 Generate an HTML coverage report:

@@ -157,47 +157,6 @@ contract NdiStaking is Ownable, ReentrancyGuard {
         uint256 minDuration
     );
 
-    // *new* events (issue #62) ------------------------------------------------
-
-    /// @notice Emitted once when the contract is deployed with its parameters.
-    /// @param stakeToken Address of the accepted stake token.
-    /// @param rewardToken Address of the reward token.
-    /// @param vault Address of the ERC-4626 vault.
-    /// @param apy Configured annual percentage rate.
-    /// @param minStake Minimum stake amount.
-    /// @param maxStake Maximum stake amount.
-    /// @param minDuration Minimum staking duration in seconds.
-    event StakingInitialized(
-        address indexed stakeToken,
-        address indexed rewardToken,
-        address indexed vault,
-        uint256 apy,
-        uint256 minStake,
-        uint256 maxStake,
-        uint256 minDuration
-    );
-
-    /// @notice Emitted when the staking contract is paused (profits skim blocked etc.).
-    /// Not applicable today but included for symmetry and future-proofing.
-
-    // *new* events (issue #58) ------------------------------------------------
-
-    /// @notice Emitted when a new owner is proposed.
-    event OwnershipTransferStarted(address indexed currentOwner, address indexed proposedOwner);
-
-    /// @notice Emitted when the pending owner accepts and ownership changes.
-    event OwnershipTransferred2Step(address indexed previousOwner, address indexed newOwner);
-
-    /// @notice Emitted when a pending ownership proposal is revoked.
-    event OwnershipTransferRevoked(address indexed revokedCandidate);
-
-    // -------------------------------------------------------------------------
-    // Two-step ownership state (issue #58)
-    // -------------------------------------------------------------------------
-
-    /// @notice Address that has been proposed as the next owner but has not yet accepted.
-    address public pendingOwner;
-
     /// @notice Deploys the staking contract.
     /// @param _stakeToken Address of the ERC-20 token accepted as a stake.
     /// @param _rewardToken Address of the ERC-20 token used for rewards.
