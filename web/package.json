@@ -7,16 +7,24 @@
   "scripts": {
     "test": "node --test",
     "test:a11y": "node scripts/check-a11y.js",
-    "test:anvil": "node --test test/anvil-smoke.test.js",
-    "validate:env": "node scripts/validate-env.js"
+    "test:hooks": "node --test test/hooks/*.test.ts",
+    "test:anvil": "node scripts/run-anvil-tests.js",
+    "validate:env": "node scripts/validate-env.js",
+    "wagmi:generate": "wagmi generate",
+    "typecheck": "tsc --noEmit"
   },
   "dependencies": {
     "@tanstack/react-query": "^5.59.0",
+    "@wagmi/core": "^2.16.0",
+    "abitype": "^1.0.8",
     "viem": "^2.21.0",
-    "wagmi": "^2.12.0"
+    "wagmi": "^2.14.0"
   },
   "devDependencies": {
+    "@wagmi/cli": "^2.1.0",
     "anvil": "^0.0.0",
-    "axe-core": "^4.10.2"
+    "axe-core": "^4.10.2",
+    "tsx": "^4.19.0",
+    "typescript": "^5.6.0"
   }
 }
