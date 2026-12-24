@@ -27,44 +27,51 @@ contract NdiFiVault is ERC4626, Ownable {
     address public pendingOwner;
 
     /// @dev Thrown when a user action is attempted during maintenance.
-    error underMaintenance();
+    error UnderMaintenance();
 
     /// @dev Thrown when a deposit would exceed `stakingCap`.
-    error stakingCapExceeded();
+    error StakingCapExceeded();
 
     /// @dev Reserved for owner-only actions.
-    error onlyOwnerAction();
+    error OnlyOwnerAction();
 
     /// @dev Thrown when a required address is the zero address.
-    error invalidAddress();
+    error InvalidAddress();
 
     /// @dev Thrown when a deposit amount is zero.
-    error invalidDepositAmount();
+    error InvalidDepositAmount();
 
     /// @dev Reserved for invalid withdrawal amounts.
-    error invalidWithdrawAmount();
+    error InvalidWithdrawAmount();
 
     /// @dev Thrown when an amount is zero or exceeds the available balance.
-    error invalidAmount();
+    error InvalidAmount();
 
     /// @dev Thrown when the caller is not the authorized lending contract.
-    error unauthorizedCaller();
+    error UnauthorizedCaller();
 
     /// @notice Emitted when assets are deposited into the vault.
+    /// @param caller Address that initiated the deposit.
+    /// @param receiver Address receiving the vault shares.
     /// @param amount Amount of underlying assets deposited.
-    event deposited(uint256 amount);
+    event Deposited(address indexed caller, address indexed receiver, uint256 amount);
 
     /// @notice Emitted when the owner performs an emergency asset withdrawal.
     /// @param recipient Address receiving the recovered assets.
     /// @param amount Amount of underlying assets recovered.
-    event withdrawSuccessful(address indexed recipient, uint256 amount);
+    event WithdrawSuccessful(address indexed recipient, uint256 amount);
 
     /// @notice Emitted when vault shares are redeemed.
-    event redeemed();
+    /// @param caller Address that initiated the redemption.
+    /// @param receiver Address receiving the underlying assets.
+    /// @param shares Number of shares redeemed.
+    event Redeemed(address indexed caller, address indexed receiver, uint256 shares);
 
     /// @notice Emitted when vault shares are minted.
+    /// @param caller Address that initiated the mint.
+    /// @param receiver Address receiving the vault shares.
     /// @param shares Number of shares minted.
-    event minted(uint256 shares);
+    event Minted(address indexed caller, address indexed receiver, uint256 shares);
 
     /// @notice Emitted when the lending contract withdraws funds for a loan.
     /// @param borrower Address receiving the loan proceeds.
@@ -87,12 +94,12 @@ contract NdiFiVault is ERC4626, Ownable {
     event OwnershipTransferred(address indexed previousOwner, address indexed newOwner);
 
     modifier notUnderMaintenance() {
-        if (maintenanceOngoing == true) revert underMaintenance();
+        if (maintenanceOngoing == true) revert UnderMaintenance();
         _;
     }
 
     modifier onlyAuthorizedLending() {
-        if (msg.sender != authorizedLendingContract) revert unauthorizedCaller();
+        if (msg.sender != authorizedLendingContract) revert UnauthorizedCaller();
         _;
     }
 
@@ -104,7 +111,7 @@ contract NdiFiVault is ERC4626, Ownable {
         ERC20("NDITOKEN", "NDI")
         Ownable(initialOwner)
     {
-        if (DaiTokenAddress == address(0)) revert invalidAddress();
+        if (DaiTokenAddress == address(0)) revert InvalidAddress();
     }
 
     // core functions
@@ -114,14 +121,16 @@ contract NdiFiVault is ERC4626, Ownable {
     /// @param receiver Address receiving the vault shares.
     /// @return Number of vault shares minted.
     function deposit(uint256 amount, address receiver) public override notUnderMaintenance returns (uint256) {
-        if (amount <= 0) revert invalidDepositAmount();
-        if (receiver == address(0)) revert invalidAddress();
+        if (amount <= 0) revert InvalidDepositAmount();
+        if (receiver == address(0)) revert InvalidAddress();
 
         if (super.totalAssets() + amount > stakingCap) {
-            revert stakingCapExceeded();
+            revert StakingCapExceeded();
         }
 
-        return super.deposit(amount, receiver);
+        uint256 shares = super.deposit(amount, receiver);
+        emit Deposited(msg.sender, receiver, amount);
+        return shares;
     }
 
     /// @notice Burns vault shares owned by `_owner` and sends underlying assets to `receiver`.
@@ -137,7 +146,7 @@ contract NdiFiVault is ERC4626, Ownable {
         returns (uint256)
     {
         if (receiver == address(0) || _owner == address(0)) {
-            revert invalidAddress();
+            revert InvalidAddress();
         }
 
         return super.withdraw(assets, receiver, _owner);
@@ -149,11 +158,12 @@ contract NdiFiVault is ERC4626, Ownable {
     /// @param receiver Address receiving the vault shares.
     /// @return Amount of underlying assets deposited.
     function mint(uint256 shares, address receiver) public override notUnderMaintenance returns (uint256) {
-        if (receiver == address(0)) revert invalidAddress();
-        if (shares <= 0) revert invalidDepositAmount();
+        if (receiver == address(0)) revert InvalidAddress();
+        if (shares <= 0) revert InvalidDepositAmount();
 
-        emit minted(shares);
-        return super.mint(shares, receiver);
+        uint256 assets = super.mint(shares, receiver);
+        emit Minted(msg.sender, receiver, shares);
+        return assets;
     }
 
     /// @notice Burns `shares` owned by `_owner` and sends the resulting assets to `receiver`.
@@ -168,10 +178,10 @@ contract NdiFiVault is ERC4626, Ownable {
         notUnderMaintenance
         returns (uint256)
     {
-        if (receiver == address(0)) revert invalidAddress();
-        if (shares <= 0) revert invalidAmount();
+        if (receiver == address(0)) revert InvalidAddress();
+        if (shares <= 0) revert InvalidAmount();
 
-        emit redeemed();
+        emit Redeemed(msg.sender, receiver, shares);
 
         return super.redeem(shares, receiver, _owner);
     }
@@ -226,12 +236,12 @@ contract NdiFiVault is ERC4626, Ownable {
     /// @param to Recipient used for the zero-address check.
     /// @param _initialOwner Address receiving the recovered assets.
     function emergencyWithdraw(address to, address _initialOwner) public onlyOwner {
-        if (to == address(0) || _initialOwner == address(0)) revert invalidAddress();
+        if (to == address(0) || _initialOwner == address(0)) revert InvalidAddress();
         IERC20 token = IERC20(asset());
         uint256 balance = token.balanceOf(address(this));
         if (balance > 0) {
             token.safeTransfer(_initialOwner, balance);
-            emit withdrawSuccessful(_initialOwner, balance);
+            emit WithdrawSuccessful(_initialOwner, balance);
         }
     }
 
@@ -240,7 +250,7 @@ contract NdiFiVault is ERC4626, Ownable {
     /// @param from Address whose shares are redeemed.
     /// @param to Address receiving the redeemed assets.
     function emergencyRedeem(address from, address to) public onlyOwner {
-        if (from == address(0) || to == address(0)) revert invalidAddress();
+        if (from == address(0) || to == address(0)) revert InvalidAddress();
         uint256 shares = super.balanceOf(from);
 
         if (shares > 0) {
@@ -253,7 +263,7 @@ contract NdiFiVault is ERC4626, Ownable {
     /// @dev Only callable by the owner; the cap must be greater than zero.
     /// @param newCap New staking cap, in underlying token units.
     function setStakingCap(uint256 newCap) public onlyOwner {
-        if (newCap <= 0) revert invalidAmount();
+        if (newCap <= 0) revert InvalidAmount();
         stakingCap = newCap;
     }
 
@@ -261,7 +271,7 @@ contract NdiFiVault is ERC4626, Ownable {
     /// @dev Only callable by the owner.
     /// @param _lendingContract Address of the authorized lending contract
     function setAuthorizedLendingContract(address _lendingContract) external onlyOwner {
-        if (_lendingContract == address(0)) revert invalidAddress();
+        if (_lendingContract == address(0)) revert InvalidAddress();
         address oldContract = authorizedLendingContract;
         authorizedLendingContract = _lendingContract;
         emit LendingContractUpdated(oldContract, _lendingContract);
@@ -271,12 +281,12 @@ contract NdiFiVault is ERC4626, Ownable {
     /// @param _to Address to receive the tokens (borrower)
     /// @param _amount Amount of tokens to withdraw
     function withdrawForLoan(address _to, uint256 _amount) external onlyAuthorizedLending notUnderMaintenance {
-        if (_to == address(0)) revert invalidAddress();
-        if (_amount <= 0) revert invalidAmount();
+        if (_to == address(0)) revert InvalidAddress();
+        if (_amount <= 0) revert InvalidAmount();
 
         IERC20 token = IERC20(asset());
         uint256 availableAssets = token.balanceOf(address(this));
-        if (_amount > availableAssets) revert invalidAmount();
+        if (_amount > availableAssets) revert InvalidAmount();
 
         token.safeTransfer(_to, _amount);
         emit LendingTokensWithdrawn(_to, _amount);

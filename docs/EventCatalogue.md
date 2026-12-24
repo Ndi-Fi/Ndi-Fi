@@ -10,10 +10,10 @@ This document lists every event emitted by the Ndi-Fi contracts on both the Soli
 
 | Event | Fields | Emitted when |
 |---|---|---|
-| `deposited(uint256 amount)` | `amount` – asset tokens deposited | A caller successfully calls `deposit()` |
-| `withdrawSuccessful()` | _(none)_ | `emergencyWithdraw()` transfers the vault balance |
-| `redeemed()` | _(none)_ | A caller successfully calls `redeem()` |
-| `minted(uint256 shares)` | `shares` – share tokens minted | A caller successfully calls `mint()` |
+| `Deposited(address indexed caller, address indexed receiver, uint256 amount)` | `caller` – address that called `deposit()`; `receiver` – address receiving shares; `amount` – asset tokens deposited | A caller successfully calls `deposit()` |
+| `WithdrawSuccessful(address indexed recipient, uint256 amount)` | `recipient` – address receiving recovered assets; `amount` – asset tokens sent | `emergencyWithdraw()` transfers the vault balance |
+| `Redeemed(address indexed caller, address indexed receiver, uint256 shares)` | `caller` – address that called `redeem()`; `receiver` – address receiving assets; `shares` – shares burned | A caller successfully calls `redeem()` |
+| `Minted(address indexed caller, address indexed receiver, uint256 shares)` | `caller` – address that called `mint()`; `receiver` – address receiving shares; `shares` – share tokens minted | A caller successfully calls `mint()` |
 | `LendingTokensWithdrawn(address indexed borrower, uint256 amount)` | `borrower` – recipient of the tokens; `amount` – asset tokens sent | `withdrawForLoan()` transfers tokens to the lending contract |
 | `LendingContractUpdated(address indexed oldContract, address indexed newContract)` | `oldContract` – previous authorized lending address; `newContract` – newly authorized address | Owner calls `setAuthorizedLendingContract()` |
 
@@ -31,7 +31,7 @@ This document lists every event emitted by the Ndi-Fi contracts on both the Soli
 | `RewardClaimed(address indexed user, uint256 reward)` | `user` – claimer; `reward` – reward tokens paid | `claimRewards()` pays out rewards |
 | `WithdrawalRequested(address indexed user, uint256 amount)` | `user` – requester; `amount` – staked amount queued | `requestWithdrawal()` records the 21-day cooldown |
 | `Withdrawn(address indexed user, uint256 stakedAmount, uint256 rewardAmount)` | `user` – withdrawer; `stakedAmount` – principal returned; `rewardAmount` – final reward paid | `executeWithdrawal()` completes after the cooldown |
-| `ProfitsSkimmed(address to, uint256 amount)` | `to` – recipient; `amount` – profit assets transferred | Owner calls `skimProfits()` |
+| `ProfitsSkimmed(address indexed to, uint256 amount)` | `to` – recipient (indexed); `amount` – profit assets transferred | Owner calls `skimProfits()` |
 
 ---
 

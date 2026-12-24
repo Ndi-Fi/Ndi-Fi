@@ -9,6 +9,16 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Version
 ## [Unreleased]
 
 ### Added
+- NdiFiVault: `Deposited(address indexed caller, address indexed receiver, uint256 amount)`, `Redeemed(address indexed caller, address indexed receiver, uint256 shares)`, and `Minted(address indexed caller, address indexed receiver, uint256 shares)` events now carry caller/receiver as indexed topics so logs can be filtered by user — closes #396
+- NdiFiStaking: `ProfitsSkimmed` event now indexes the `to` recipient — closes #397
+- NdiPoint: Foundry invariant test suite (`NdiPointSupplyCapInvariantTest`) asserting `totalSupply` never exceeds `maxSupply` across bounded `mint`, `distributeRewards`, and `burn` sequences — closes #398
+
+### Changed
+- NdiFiVault: all custom errors and events renamed to PascalCase (`UnderMaintenance`, `StakingCapExceeded`, `OnlyOwnerAction`, `InvalidAddress`, `InvalidDepositAmount`, `InvalidWithdrawAmount`, `InvalidAmount`, `UnauthorizedCaller`, `WithdrawSuccessful`, `Deposited`, `Redeemed`, `Minted`) — **ABI-breaking change** — closes #395
+
+---
+
+### Added
 - CI/CD pipeline documentation (`docs/CICD.md`) — closes #198
 - Protocol incident runbook (`docs/RUNBOOK.md`) — closes #197
 - Troubleshooting FAQ (`docs/FAQ.md`) — closes #201
