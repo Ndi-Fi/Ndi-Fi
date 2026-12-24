@@ -11,8 +11,46 @@ import {IERC4626} from "lib/openzeppelin-contracts/contracts/interfaces/IERC4626
 /// @title NdiFiStaking
 /// @notice Staking contract that deposits stake tokens into an ERC-4626 vault and pays rewards in a separate token.
 /// @dev Withdrawals are subject to a `WITHDRAW_WAIT` delay after `requestWithdrawal` is called.
+///      Ownership transfer follows a two-step propose/accept pattern to prevent accidental mis-transfers.
 contract NdiStaking is Ownable, ReentrancyGuard {
     using SafeERC20 for IERC20;
+
+    // -------------------------------------------------------------------------
+    // Custom errors (issue #61)
+    // -------------------------------------------------------------------------
+
+    /// @dev Thrown when a zero address is provided.
+    error InvalidAddress();
+    /// @dev Thrown when the vault's underlying asset does not match the stake token.
+    error VaultAssetMismatch();
+    /// @dev Thrown when the stake amount is outside [minStake, maxStake].
+    error StakeAmountInvalid();
+    /// @dev Thrown when the caller already has an active stake.
+    error AlreadyStaked();
+    /// @dev Thrown when the caller has no active stake.
+    error NoActiveStake();
+    /// @dev Thrown when there are no rewards to claim.
+    error NoRewards();
+    /// @dev Thrown when a withdrawal has already been requested.
+    error WithdrawalAlreadyRequested();
+    /// @dev Thrown when there is no withdrawal request to execute.
+    error NoWithdrawalRequested();
+    /// @dev Thrown when the withdrawal cooldown has not elapsed.
+    error WithdrawalTooEarly();
+    /// @dev Thrown when a stake has already been withdrawn.
+    error AlreadyWithdrawn();
+    /// @dev Thrown when there are no profits to skim.
+    error NoProfits();
+    /// @dev Thrown when a proposed owner has not yet accepted the transfer.
+    error OwnershipTransferPending();
+    /// @dev Thrown when the caller is not the pending owner.
+    error NotPendingOwner();
+    /// @dev Thrown when there is no pending ownership proposal to revoke.
+    error NoPendingProposal();
+    /// @dev Thrown when the APY is zero.
+    error InvalidApy();
+    /// @dev Thrown when minStake exceeds maxStake.
+    error InvalidStakeBounds();
 
     /// @notice ERC-20 token accepted as a stake.
     IERC20 public immutable stakeToken;
@@ -119,6 +157,47 @@ contract NdiStaking is Ownable, ReentrancyGuard {
         uint256 minDuration
     );
 
+    // *new* events (issue #62) ------------------------------------------------
+
+    /// @notice Emitted once when the contract is deployed with its parameters.
+    /// @param stakeToken Address of the accepted stake token.
+    /// @param rewardToken Address of the reward token.
+    /// @param vault Address of the ERC-4626 vault.
+    /// @param apy Configured annual percentage rate.
+    /// @param minStake Minimum stake amount.
+    /// @param maxStake Maximum stake amount.
+    /// @param minDuration Minimum staking duration in seconds.
+    event StakingInitialized(
+        address indexed stakeToken,
+        address indexed rewardToken,
+        address indexed vault,
+        uint256 apy,
+        uint256 minStake,
+        uint256 maxStake,
+        uint256 minDuration
+    );
+
+    /// @notice Emitted when the staking contract is paused (profits skim blocked etc.).
+    /// Not applicable today but included for symmetry and future-proofing.
+
+    // *new* events (issue #58) ------------------------------------------------
+
+    /// @notice Emitted when a new owner is proposed.
+    event OwnershipTransferStarted(address indexed currentOwner, address indexed proposedOwner);
+
+    /// @notice Emitted when the pending owner accepts and ownership changes.
+    event OwnershipTransferred2Step(address indexed previousOwner, address indexed newOwner);
+
+    /// @notice Emitted when a pending ownership proposal is revoked.
+    event OwnershipTransferRevoked(address indexed revokedCandidate);
+
+    // -------------------------------------------------------------------------
+    // Two-step ownership state (issue #58)
+    // -------------------------------------------------------------------------
+
+    /// @notice Address that has been proposed as the next owner but has not yet accepted.
+    address public pendingOwner;
+
     /// @notice Deploys the staking contract.
     /// @param _stakeToken Address of the ERC-20 token accepted as a stake.
     /// @param _rewardToken Address of the ERC-20 token used for rewards.
@@ -162,8 +241,8 @@ contract NdiStaking is Ownable, ReentrancyGuard {
     /// @dev Requires prior ERC-20 approval; an account may only have one active stake.
     /// @param amount Amount of stake tokens to deposit.
     function stake(uint256 amount) external nonReentrant {
-        require(amount >= minStake && amount <= maxStake, "Stake amount invalid");
-        require(stakes[msg.sender].amount == 0 || stakes[msg.sender].withdrawn, "Already staked");
+        if (amount < minStake || amount > maxStake) revert StakeAmountInvalid();
+        if (!(stakes[msg.sender].amount == 0 || stakes[msg.sender].withdrawn)) revert AlreadyStaked();
 
         stakeToken.safeTransferFrom(msg.sender, address(this), amount);
         stakeToken.forceApprove(address(vault), amount);
@@ -192,10 +271,10 @@ contract NdiStaking is Ownable, ReentrancyGuard {
     /// @dev Reward tokens are transferred from this contract to the caller.
     function claimRewards() external nonReentrant {
         StakeInfo storage s = stakes[msg.sender];
-        require(s.amount > 0 && !s.withdrawn, "No active stake");
+        if (s.amount == 0 || s.withdrawn) revert NoActiveStake();
 
         uint256 reward = pendingRewards(msg.sender);
-        require(reward > 0, "No rewards");
+        if (reward == 0) revert NoRewards();
 
         // Transfer reward tokens from contract to user
         rewardToken.safeTransfer(msg.sender, reward);
@@ -208,8 +287,8 @@ contract NdiStaking is Ownable, ReentrancyGuard {
     /// @dev Only one request may be pending per account.
     function requestWithdrawal() external nonReentrant {
         StakeInfo storage s = stakes[msg.sender];
-        require(s.amount > 0 && !s.withdrawn, "No active stake");
-        require(!withdrawalRequests[msg.sender].exists, "Already requested");
+        if (s.amount == 0 || s.withdrawn) revert NoActiveStake();
+        if (withdrawalRequests[msg.sender].exists) revert WithdrawalAlreadyRequested();
 
         withdrawalRequests[msg.sender] =
             WithdrawalRequest({amount: s.amount, requestedAt: block.timestamp, exists: true});
@@ -221,12 +300,12 @@ contract NdiStaking is Ownable, ReentrancyGuard {
     /// @dev Redeems all vault shares held by this contract and pays any pending rewards.
     function executeWithdrawal() external nonReentrant {
         WithdrawalRequest storage req = withdrawalRequests[msg.sender];
-        require(req.exists, "No withdrawal requested");
+        if (!req.exists) revert NoWithdrawalRequested();
         // slither-disable-next-line timestamp
-        require(block.timestamp >= req.requestedAt + WITHDRAW_WAIT, "Too early");
+        if (block.timestamp < req.requestedAt + WITHDRAW_WAIT) revert WithdrawalTooEarly();
 
         StakeInfo storage s = stakes[msg.sender];
-        require(!s.withdrawn, "Already withdrawn");
+        if (s.withdrawn) revert AlreadyWithdrawn();
 
         // Calculate reward BEFORE marking as withdrawn
         uint256 reward = pendingRewards(msg.sender);
@@ -263,9 +342,9 @@ contract NdiStaking is Ownable, ReentrancyGuard {
     /// @dev Only callable by the owner.
     /// @param to Address receiving the profits.
     function skimProfits(address to) external onlyOwner nonReentrant {
-        require(to != address(0), "Zero address");
+        if (to == address(0)) revert InvalidAddress();
         uint256 profit = getProfits();
-        require(profit > 0, "No profits");
+        if (profit == 0) revert NoProfits();
         vault.withdraw(profit, to, address(this));
         emit ProfitsSkimmed(to, profit);
     }

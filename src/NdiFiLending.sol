@@ -13,6 +13,7 @@ import {AggregatorV3Interface} from
 /// @title NdiFiLending
 /// @notice Collateralized lending market backed by liquidity in `NdiFiVault`.
 /// @dev Loan terms and collateral parameters are configured by the owner via `initialize` and the setter functions.
+///      Ownership transfer follows a two-step propose/accept pattern to prevent accidental mis-transfers.
 contract NdiFiLending is Ownable, ReentrancyGuard, Pausable {
     /// @notice Thrown when a Chainlink feed answer is not positive.
     error PriceError();
@@ -23,6 +24,58 @@ contract NdiFiLending is Ownable, ReentrancyGuard, Pausable {
     /// @notice Thrown when a close factor outside the allowed range is configured.
     error InvalidCloseFactor();
 
+    // -------------------------------------------------------------------------
+    // Custom errors (issue #61)
+    // -------------------------------------------------------------------------
+
+    /// @dev Thrown when a proposed owner has not yet accepted the transfer.
+    error OwnershipTransferPending();
+    /// @dev Thrown when the caller is not the pending owner.
+    error NotPendingOwner();
+    /// @dev Thrown when there is no pending ownership proposal to revoke.
+    error NoPendingProposal();
+    /// @dev Thrown when the market is called before initialization.
+    error NotInitialized();
+    /// @dev Thrown when initialize is called a second time.
+    error AlreadyInitialized();
+    /// @dev Thrown when the caller is not the authorized liquidator.
+    error NotAuthorizedLiquidator();
+    /// @dev Thrown when a zero address is provided.
+    error InvalidAddress();
+    /// @dev Thrown when an amount is zero.
+    error AmountZero();
+    /// @dev Thrown when a collateral token is already registered.
+    error TokenAlreadySupported();
+    /// @dev Thrown when a collateral token is not registered.
+    error TokenNotSupported();
+    /// @dev Thrown when the collateral factor is out of range.
+    error InvalidCollateralFactor();
+    /// @dev Thrown when the liquidation threshold is out of range or below the collateral factor.
+    error InvalidLiquidationThreshold();
+    /// @dev Thrown when the origination fee rate exceeds the maximum allowed.
+    error OriginationFeeRateTooHigh();
+    /// @dev Thrown when the liquidation penalty exceeds the maximum allowed.
+    error LiquidationPenaltyTooHigh();
+    /// @dev Thrown when the borrower has no collateral deposited.
+    error NoCollateralDeposited();
+    /// @dev Thrown when the borrower already has an active loan.
+    error ExistingLoanActive();
+    /// @dev Thrown when the vault has insufficient liquidity to fulfil the loan.
+    error InsufficientVaultLiquidity();
+    /// @dev Thrown when the requested loan value exceeds the collateral limit.
+    error LoanExceedsCollateralLimit();
+    /// @dev Thrown when the borrower has insufficient collateral for the loan.
+    error InsufficientCollateral();
+    /// @dev Thrown when there is no active loan to repay.
+    error NoActiveLoan();
+    /// @dev Thrown when repayment amount does not equal total debt.
+    error MustRepayFullDebt();
+    /// @dev Thrown when a loan is not eligible for liquidation.
+    error LoanNotLiquidatable();
+    /// @dev Thrown when a price feed returns a non-positive price.
+    error InvalidPrice();
+    /// @dev Thrown when an ERC-20 transfer fails.
+    error TransferFailed();
     /// @notice Loan record for a borrower.
     /// @dev `collateralAmount` is the aggregate token amount locked across all collateral tokens.
     ///      Per-token locked amounts are tracked in `loanCollateralAmounts`.
@@ -135,6 +188,17 @@ contract NdiFiLending is Ownable, ReentrancyGuard, Pausable {
     // Initialization tracking
     bool private initialized;
 
+    // -------------------------------------------------------------------------
+    // Two-step ownership state (issue #58)
+    // -------------------------------------------------------------------------
+
+    /// @notice Address that has been proposed as the next owner but has not yet accepted.
+    address public pendingOwner;
+
+    // -------------------------------------------------------------------------
+    // Events (issue #62 additions marked with *new*)
+    // -------------------------------------------------------------------------
+
     /// @notice Emitted when a user deposits collateral.
     /// @param user Account that deposited the collateral.
     /// @param amount Amount of collateral deposited.
@@ -207,13 +271,45 @@ contract NdiFiLending is Ownable, ReentrancyGuard, Pausable {
     /// @param priceFeed Address of the lending token price feed.
     event Initialized(address indexed lendingToken, address indexed vault, address indexed priceFeed);
 
+    // *new* events (issue #62) ------------------------------------------------
+
+    /// @notice Emitted when the collateral factor is updated.
+    /// @param oldFactor Previous loan-to-value percentage.
+    /// @param newFactor New loan-to-value percentage.
+    event CollateralFactorUpdated(uint256 oldFactor, uint256 newFactor);
+
+    /// @notice Emitted when the liquidation threshold is updated.
+    /// @param oldThreshold Previous liquidation threshold percentage.
+    /// @param newThreshold New liquidation threshold percentage.
+    event LiquidationThresholdUpdated(uint256 oldThreshold, uint256 newThreshold);
+
+    /// @notice Emitted when the liquidation penalty is updated.
+    /// @param oldPenalty Previous liquidation penalty in basis points.
+    /// @param newPenalty New liquidation penalty in basis points.
+    event LiquidationPenaltyUpdated(uint256 oldPenalty, uint256 newPenalty);
+
+    /// @notice Emitted when the market is paused.
+    event MarketPaused(address indexed by);
+
+    /// @notice Emitted when the market is unpaused.
+    event MarketUnpaused(address indexed by);
+
+    /// @notice Emitted when a collateral token is added.
+    /// @param tokenAddress Address of the new collateral token.
+    /// @param priceFeedAddress Address of its Chainlink price feed.
+    event CollateralTokenAdded(address indexed tokenAddress, address indexed priceFeedAddress);
+
+    /// @notice Emitted when a collateral token is removed.
+    /// @param tokenAddress Address of the removed collateral token.
+    event CollateralTokenRemoved(address indexed tokenAddress);
+
     modifier onlyLiquidator() {
-        require(msg.sender == owner(), "Not authorized liquidator");
+        if (msg.sender != owner()) revert NotAuthorizedLiquidator();
         _;
     }
 
     modifier onlyInitialized() {
-        require(initialized, "Contract not initialized");
+        if (!initialized) revert NotInitialized();
         _;
     }
 
@@ -240,9 +336,9 @@ contract NdiFiLending is Ownable, ReentrancyGuard, Pausable {
     /// @param _tokenAddress Address of the collateral ERC-20 token.
     /// @param _priceFeedAddress Address of the token's Chainlink price feed.
     function addCollateralToken(address _tokenAddress, address _priceFeedAddress) external onlyOwner {
-        require(_tokenAddress != address(0), "Invalid token address");
-        require(_priceFeedAddress != address(0), "Invalid price feed address");
-        require(supportedCollateralTokens[_tokenAddress].tokenAddress == address(0), "Token already supported");
+        if (_tokenAddress == address(0)) revert InvalidAddress();
+        if (_priceFeedAddress == address(0)) revert InvalidAddress();
+        if (supportedCollateralTokens[_tokenAddress].tokenAddress != address(0)) revert TokenAlreadySupported();
 
         supportedCollateralTokens[_tokenAddress] =
             CollateralToken({tokenAddress: _tokenAddress, priceFeed: _priceFeedAddress});
@@ -252,6 +348,7 @@ contract NdiFiLending is Ownable, ReentrancyGuard, Pausable {
             feedStalenessThreshold[_priceFeedAddress] = DEFAULT_STALENESS_THRESHOLD;
         }
     }
+
 
     /// @notice Sets the staleness threshold for a price feed.
     /// @dev Only callable by the owner. A threshold of zero disables the staleness check for that feed.
@@ -312,7 +409,7 @@ contract NdiFiLending is Ownable, ReentrancyGuard, Pausable {
     /// @dev Only callable by the owner.
     /// @param _tokenAddress Address of the collateral token to remove.
     function removeCollateralToken(address _tokenAddress) external onlyOwner {
-        require(supportedCollateralTokens[_tokenAddress].tokenAddress != address(0), "Token not supported");
+        if (supportedCollateralTokens[_tokenAddress].tokenAddress == address(0)) revert TokenNotSupported();
 
         delete supportedCollateralTokens[_tokenAddress];
 
@@ -324,6 +421,8 @@ contract NdiFiLending is Ownable, ReentrancyGuard, Pausable {
                 break;
             }
         }
+
+        emit CollateralTokenRemoved(_tokenAddress);
     }
 
     /// @notice Sets the initial market parameters and marks the contract initialized.
@@ -338,13 +437,13 @@ contract NdiFiLending is Ownable, ReentrancyGuard, Pausable {
         uint256 _originationFeeRate,
         uint256 _liquidationPenalty
     ) external onlyOwner {
-        require(!initialized, "Already initialized");
-        require(_collateralFactor <= 100 && _collateralFactor > 0, "Invalid collateral factor");
-        require(
-            _liquidationThreshold <= 100 && _liquidationThreshold > _collateralFactor, "Invalid liquidation threshold"
-        );
-        require(_originationFeeRate <= 1000, "Origination fee too high"); // Max 10%
-        require(_liquidationPenalty <= 2000, "Liquidation penalty too high"); // Max 20%
+        if (initialized) revert AlreadyInitialized();
+        if (_collateralFactor == 0 || _collateralFactor > 100) revert InvalidCollateralFactor();
+        if (_liquidationThreshold > 100 || _liquidationThreshold <= _collateralFactor) {
+            revert InvalidLiquidationThreshold();
+        }
+        if (_originationFeeRate > 1000) revert OriginationFeeRateTooHigh();
+        if (_liquidationPenalty > 2000) revert LiquidationPenaltyTooHigh();
 
         collateralFactor = _collateralFactor;
         liquidationThreshold = _liquidationThreshold;
@@ -389,7 +488,7 @@ contract NdiFiLending is Ownable, ReentrancyGuard, Pausable {
     /// @dev Only callable by the owner after initialization; emits `OriginationFeeRateUpdated`.
     /// @param _newRate New origination fee rate in basis points (max 1,000).
     function setOriginationFeeRate(uint256 _newRate) external onlyOwner onlyInitialized {
-        require(_newRate <= 1000, "Origination fee too high");
+        if (_newRate > 1000) revert OriginationFeeRateTooHigh();
         uint256 oldRate = originationFeeRate;
         originationFeeRate = _newRate;
         emit OriginationFeeRateUpdated(oldRate, _newRate);
@@ -404,6 +503,7 @@ contract NdiFiLending is Ownable, ReentrancyGuard, Pausable {
         liquidationPenalty = _newPenalty;
         emit LiquidationPenaltyUpdated(oldPenalty, _newPenalty);
     }
+
 
     /// @notice Updates the utilization-based interest rate model parameters.
     /// @dev Only callable by the owner after initialization. All rates are in basis points per year.
@@ -439,12 +539,14 @@ contract NdiFiLending is Ownable, ReentrancyGuard, Pausable {
     /// @dev Only callable by the owner.
     function pause() external onlyOwner {
         _pause();
+        emit MarketPaused(msg.sender);
     }
 
     /// @notice Resumes all paused market operations.
     /// @dev Only callable by the owner.
     function unpause() external onlyOwner {
         _unpause();
+        emit MarketUnpaused(msg.sender);
     }
 
     /// @notice Deposits a supported collateral token on behalf of the caller.
@@ -457,8 +559,8 @@ contract NdiFiLending is Ownable, ReentrancyGuard, Pausable {
         nonReentrant
         onlyInitialized
     {
-        require(_amount > 0, "Amount must be greater than zero");
-        require(supportedCollateralTokens[_tokenAddress].tokenAddress != address(0), "Token not supported");
+        if (_amount == 0) revert AmountZero();
+        if (supportedCollateralTokens[_tokenAddress].tokenAddress == address(0)) revert TokenNotSupported();
 
         collateralBalances[msg.sender][_tokenAddress] += _amount;
         totalCollateral += _amount;
@@ -478,12 +580,12 @@ contract NdiFiLending is Ownable, ReentrancyGuard, Pausable {
         nonReentrant
         onlyInitialized
     {
-        require(_amount > 0, "Amount must be greater than zero");
-        require(collateralBalances[msg.sender][_tokenAddress] >= _amount, "Insufficient collateral");
+        if (_amount == 0) revert AmountZero();
+        if (collateralBalances[msg.sender][_tokenAddress] < _amount) revert InsufficientCollateral();
 
         uint256 lockedCollateralTokens = _getLockedCollateral(msg.sender, _tokenAddress);
         uint256 availableCollateral = collateralBalances[msg.sender][_tokenAddress] - lockedCollateralTokens;
-        require(_amount <= availableCollateral, "Cannot withdraw collateral locked for loan");
+        if (_amount > availableCollateral) revert InsufficientCollateral();
 
         collateralBalances[msg.sender][_tokenAddress] -= _amount;
         totalCollateral -= _amount;
@@ -532,9 +634,9 @@ contract NdiFiLending is Ownable, ReentrancyGuard, Pausable {
     /// @dev The caller may have at most one active loan; the net proceeds are sent from the vault.
     /// @param _amount Principal amount to borrow, including the origination fee.
     function takeLoan(uint256 _amount) external whenNotPaused nonReentrant onlyInitialized {
-        require(getCollateralValue(msg.sender) > 0, "No collateral deposited");
-        require(_amount > 0, "Amount must be greater than zero");
-        require(!loans[msg.sender].isActive, "Existing loan must be repaid first");
+        if (getCollateralValue(msg.sender) == 0) revert NoCollateralDeposited();
+        if (_amount == 0) revert AmountZero();
+        if (loans[msg.sender].isActive) revert ExistingLoanActive();
 
         _accrueGlobalInterest();
 
@@ -543,7 +645,7 @@ contract NdiFiLending is Ownable, ReentrancyGuard, Pausable {
         uint256 netLoanAmount = _amount - originationFee;
 
         // Check vault has sufficient liquidity
-        require(vault.getAvailableLiquidity() >= netLoanAmount, "Insufficient vault liquidity");
+        if (vault.getAvailableLiquidity() < netLoanAmount) revert InsufficientVaultLiquidity();
 
         uint256 collateralValue = getCollateralValue(msg.sender);
         uint256 maxLoanValue = (collateralValue * collateralFactor) / 100;
@@ -552,10 +654,10 @@ contract NdiFiLending is Ownable, ReentrancyGuard, Pausable {
         uint256 lendingDecimals = ERC20(address(lendingToken)).decimals();
         uint256 requestedLoanValue = (_amount * lendingTokenPrice) / (10 ** lendingDecimals);
 
-        require(requestedLoanValue <= maxLoanValue, "Loan exceeds collateral limit");
+        if (requestedLoanValue > maxLoanValue) revert LoanExceedsCollateralLimit();
 
         uint256 requiredCollateralValue = (requestedLoanValue * 100) / collateralFactor;
-        require(collateralValue >= requiredCollateralValue, "Insufficient collateral for this loan");
+        if (collateralValue < requiredCollateralValue) revert InsufficientCollateral();
 
         uint256 lockedCollateralValue = 0;
         uint256 totalLockedCollateral = 0;
@@ -624,8 +726,8 @@ contract NdiFiLending is Ownable, ReentrancyGuard, Pausable {
         _accrueGlobalInterest();
 
         Loan storage userLoan = loans[msg.sender];
-        require(userLoan.isActive, "No active loan");
-        require(_amount > 0, "Amount must be greater than zero");
+        if (!userLoan.isActive) revert NoActiveLoan();
+        if (_amount == 0) revert AmountZero();
 
         uint256 totalDebt = _getTotalDebt(msg.sender);
         require(_amount == totalDebt, "Must repay full debt amount");
@@ -657,10 +759,10 @@ contract NdiFiLending is Ownable, ReentrancyGuard, Pausable {
         _accrueGlobalInterest();
 
         Loan storage loan = loans[_borrower];
-        require(loan.isActive, "No active loan");
+        if (!loan.isActive) revert NoActiveLoan();
 
         uint256 healthFactor = calculateHealthFactor(_borrower);
-        require(healthFactor < 100, "Loan is not liquidatable");
+        if (healthFactor >= 100) revert LoanNotLiquidatable();
 
         uint256 totalDebt = loan.principal + loan.originationFee;
         uint256 maxRepay = (totalDebt * closeFactor) / BASIS_POINTS;
@@ -944,12 +1046,12 @@ contract NdiFiLending is Ownable, ReentrancyGuard, Pausable {
 
     /// @dev Performs an ERC-20 transfer and reverts if it returns false.
     function _safeTransfer(IERC20 token, address to, uint256 amount) internal {
-        require(token.transfer(to, amount), "Transfer failed");
+        if (!token.transfer(to, amount)) revert TransferFailed();
     }
 
     /// @dev Performs an ERC-20 transferFrom and reverts if it returns false.
     function _safeTransferFrom(IERC20 token, address from, address to, uint256 amount) internal {
-        require(token.transferFrom(from, to, amount), "Transfer failed");
+        if (!token.transferFrom(from, to, amount)) revert TransferFailed();
     }
     /// @dev Seizes collateral of a single token up to `remainingValueToSeize`.
     /// @param borrower Borrower whose collateral is seized.
@@ -1108,5 +1210,37 @@ contract NdiFiLending is Ownable, ReentrancyGuard, Pausable {
     /// @param _amount Amount of tokens to transfer.
     function emergencyWithdraw(IERC20 _token, uint256 _amount) external onlyOwner {
         _safeTransfer(_token, owner(), _amount);
+    }
+
+    // -------------------------------------------------------------------------
+    // Two-step ownership transfer (issue #58)
+    // -------------------------------------------------------------------------
+
+    /// @notice Proposes a new owner.  The transfer is not effective until `acceptOwnership` is called.
+    /// @dev Emits `OwnershipTransferStarted`.
+    /// @param _proposed Address being proposed as the new owner.
+    function proposeOwner(address _proposed) external onlyOwner {
+        if (_proposed == address(0)) revert InvalidAddress();
+        pendingOwner = _proposed;
+        emit OwnershipTransferStarted(owner(), _proposed);
+    }
+
+    /// @notice Accepts the pending ownership proposal.
+    /// @dev Must be called by the `pendingOwner`.  Emits `OwnershipTransferred2Step`.
+    function acceptOwnership() external {
+        if (msg.sender != pendingOwner) revert NotPendingOwner();
+        address previous = owner();
+        pendingOwner = address(0);
+        _transferOwnership(msg.sender);
+        emit OwnershipTransferred2Step(previous, msg.sender);
+    }
+
+    /// @notice Revokes a pending ownership proposal.
+    /// @dev Only callable by the current owner.  Emits `OwnershipTransferRevoked`.
+    function revokeOwnershipProposal() external onlyOwner {
+        if (pendingOwner == address(0)) revert NoPendingProposal();
+        address revoked = pendingOwner;
+        pendingOwner = address(0);
+        emit OwnershipTransferRevoked(revoked);
     }
 }

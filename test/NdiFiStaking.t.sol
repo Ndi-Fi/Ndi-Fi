@@ -69,13 +69,13 @@ contract NdiFiStakingTest is Test {
 
     function testStake_BelowMinimumAmount() public {
         vm.prank(staker1);
-        vm.expectRevert("Stake amount invalid");
+        vm.expectRevert(NdiStaking.StakeAmountInvalid.selector);
         stake.stake(5 * 1e18);
     }
 
     function testStake_AboveMaximumAmount() public {
         vm.prank(staker1);
-        vm.expectRevert("Stake amount invalid");
+        vm.expectRevert(NdiStaking.StakeAmountInvalid.selector);
         stake.stake(2000 * 1e18);
     }
 
@@ -84,7 +84,7 @@ contract NdiFiStakingTest is Test {
         stake.stake(100 * 1e18);
 
         vm.prank(staker1);
-        vm.expectRevert("Already staked");
+        vm.expectRevert(NdiStaking.AlreadyStaked.selector);
         stake.stake(50 * 1e18);
     }
 
@@ -172,13 +172,13 @@ contract NdiFiStakingTest is Test {
         stake.stake(100 * 1e18);
 
         vm.prank(staker1);
-        vm.expectRevert("No rewards");
+        vm.expectRevert(NdiStaking.NoRewards.selector);
         stake.claimRewards();
     }
 
     function testClaimRewards_NoActiveStake() public {
         vm.prank(staker1);
-        vm.expectRevert("No active stake");
+        vm.expectRevert(NdiStaking.NoActiveStake.selector);
         stake.claimRewards();
     }
 
@@ -197,7 +197,7 @@ contract NdiFiStakingTest is Test {
 
     function testRequestWithdrawal_NoActiveStake() public {
         vm.prank(staker1);
-        vm.expectRevert("No active stake");
+        vm.expectRevert(NdiStaking.NoActiveStake.selector);
         stake.requestWithdrawal();
     }
 
@@ -209,7 +209,7 @@ contract NdiFiStakingTest is Test {
         stake.requestWithdrawal();
 
         vm.prank(staker1);
-        vm.expectRevert("Already requested");
+        vm.expectRevert(NdiStaking.WithdrawalAlreadyRequested.selector);
         stake.requestWithdrawal();
     }
 
@@ -261,7 +261,7 @@ contract NdiFiStakingTest is Test {
         vm.warp(block.timestamp + WITHDRAW_WAIT - 1 hours);
 
         vm.prank(staker1);
-        vm.expectRevert("Too early");
+        vm.expectRevert(NdiStaking.WithdrawalTooEarly.selector);
         stake.executeWithdrawal();
     }
 
@@ -270,7 +270,7 @@ contract NdiFiStakingTest is Test {
         stake.stake(100 * 1e18);
 
         vm.prank(staker1);
-        vm.expectRevert("No withdrawal requested");
+        vm.expectRevert(NdiStaking.NoWithdrawalRequested.selector);
         stake.executeWithdrawal();
     }
 
@@ -355,7 +355,7 @@ contract NdiFiStakingTest is Test {
 
     function testSkimProfits_NoProfits() public {
         vm.prank(owner);
-        vm.expectRevert("No profits");
+        vm.expectRevert(NdiStaking.NoProfits.selector);
         stake.skimProfits(owner);
     }
 
@@ -437,7 +437,7 @@ contract NdiFiStakingTest is Test {
 
     function testZeroAddressProtection() public {
         vm.prank(staker1);
-        vm.expectRevert("Stake amount invalid");
+        vm.expectRevert(NdiStaking.StakeAmountInvalid.selector);
         stake.stake(0);
     }
 
