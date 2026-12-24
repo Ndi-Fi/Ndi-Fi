@@ -240,11 +240,24 @@ Download them from the **Artifacts** section of a workflow run.
 | --- | --- | --- |
 | `forge-out-<sha>` | CI (`test.yml`) | Foundry `out/` (ABIs, bytecode, build info) |
 | `stellar-wasm-<sha>` | Stellar (`stellar.yml`) | `ndi_token.wasm`, `ndi_lending.wasm`, `ndi_staking.wasm` |
-| `web-build-<sha>` | Web (`web.yml`) | Web app build output (`dist/`, `build/`, `out/` or `.next/`), or the static files if there is no `build` script |
+| `web-build-<sha>` | Web (`web.yml`) | Next.js build output of `apps/web` (`.next/`, without the build cache) |
 
-Artifacts are kept for **14 days**, then GitHub deletes them. The web job
-uses the first of `web/`, `frontend/` or `app/` that has a `package.json`
-(today that is `web/`).
+Artifacts are kept for **14 days**, then GitHub deletes them.
+
+### Web app CI
+
+`web.yml` runs on every PR that changes `apps/web/` and fails on any lint
+error, type error, missing translation or failing unit test, or a broken
+build. Run the same checks locally before pushing:
+
+```bash
+cd apps/web
+npm ci
+npm run lint && npm run typecheck && npm run i18n:check && npm test && npm run build
+```
+
+To block merging on it, mark the `Web app (lint, typecheck, test, build)`
+check as required in the `main` branch protection rule.
 
 ### Environment variables
 
