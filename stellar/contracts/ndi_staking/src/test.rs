@@ -744,6 +744,253 @@ fn stakers_earn_independently() {
     assert_eq!(s.staking.total_staked(), 3_000 * UNIT);
 }
 
+// ---------------------------------------------------------------------------
+// Issue #81 – Error-variant tests for ndi_staking
+// ---------------------------------------------------------------------------
+
+/// `InvalidConfig` is raised when the constructor receives bad arguments.
+/// We already test same-token rejection; here we cover rate and bound checks.
+#[test]
+fn invalid_config_rate_out_of_range() {
+    let e = Env::default();
+    let owner = Address::generate(&e);
+    let lp = e
+        .register_stellar_asset_contract_v2(owner.clone())
+        .address();
+    let reward = e
+        .register_stellar_asset_contract_v2(owner.clone())
+        .address();
+    // rate > RATE_SCALE (100%) should be rejected.
+    let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        e.register(
+            NdiStaking,
+            (
+                owner.clone(),
+                lp.clone(),
+                reward.clone(),
+                RATE_SCALE + 1,
+                MIN,
+                MAX,
+                COOLDOWN,
+            ),
+        );
+    }));
+    assert!(result.is_err(), "expected panic for rate > RATE_SCALE");
+}
+
+#[test]
+fn invalid_config_min_exceeds_max() {
+    let e = Env::default();
+    let owner = Address::generate(&e);
+    let lp = e
+        .register_stellar_asset_contract_v2(owner.clone())
+        .address();
+    let reward = e
+        .register_stellar_asset_contract_v2(owner.clone())
+        .address();
+    // min_stake > max_stake should be rejected.
+    let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        e.register(
+            NdiStaking,
+            (
+                owner.clone(),
+                lp.clone(),
+                reward.clone(),
+                RATE,
+                MAX + 1, // min > max
+                MAX,
+                COOLDOWN,
+            ),
+        );
+    }));
+    assert!(result.is_err(), "expected panic for min_stake > max_stake");
+}
+
+/// `MathOverflow` (code 11) is exposed by `accrued_rewards` returning `None`
+/// for inputs that would overflow `i128`. The contract converts that into a
+/// `MathOverflow` error rather than panicking silently.
+#[test]
+fn math_overflow_returned_for_extreme_inputs() {
+    // Directly verify the math helper returns None on overflow.
+    assert_eq!(
+        accrued_rewards(i128::MAX, RATE_SCALE, SECONDS_PER_YEAR * 2),
+        None
+    );
+    // Negative inputs also produce None (documented contract boundary).
+    assert_eq!(accrued_rewards(-1, RATE, 1), None);
+}
+
+/// Stakes accrue rewards proportional to stake size and elapsed time.
+#[test]
+fn rewards_proportional_to_stake_and_time() {
+    let s = setup();
+    fund(&s, 10_000 * UNIT);
+
+    // 1_000 tokens at 10% APR for one year → 100 tokens.
+    s.staking.stake(&s.user, &(1_000 * UNIT));
+    advance(&s, SECONDS_PER_YEAR);
+    assert_eq!(s.staking.pending_rewards(&s.user), 100 * UNIT);
+
+    // After claiming, the accumulator resets.
+    let paid = s.staking.claim(&s.user);
+    assert_eq!(paid, 100 * UNIT);
+    assert_eq!(s.staking.pending_rewards(&s.user), 0);
+}
+
+/// Claiming pays out accrued rewards and resets the accumulator so the next
+/// claim starts from the moment of the last claim.
+#[test]
+fn claim_resets_accumulator() {
+    let s = setup();
+    fund(&s, 10_000 * UNIT);
+    s.staking.stake(&s.user, &(1_000 * UNIT));
+    advance(&s, SECONDS_PER_YEAR / 2);
+
+    let first = s.staking.claim(&s.user);
+    assert_eq!(first, 50 * UNIT);
+    assert_eq!(s.staking.pending_rewards(&s.user), 0);
+
+    // Accrue another half-year.
+    advance(&s, SECONDS_PER_YEAR / 2);
+    let second = s.staking.claim(&s.user);
+    assert_eq!(second, 50 * UNIT);
+    assert_eq!(s.reward.balance(&s.user), 100 * UNIT);
+}
+
+/// Two stakers with different stake amounts earn rewards independently based
+/// on their own stake, not a shared pool split.
+#[test]
+fn multiple_stakers_earn_by_own_stake() {
+    let s = setup();
+    fund(&s, 10_000 * UNIT);
+    let user2 = Address::generate(&s.e);
+    StellarAssetClient::new(&s.e, &s.lp.address).mint(&user2, &(3_000 * UNIT));
+
+    // Both stake at the same time.
+    s.staking.stake(&s.user, &(1_000 * UNIT));
+    s.staking.stake(&user2, &(3_000 * UNIT));
+    advance(&s, SECONDS_PER_YEAR);
+
+    // Each earns 10% of their own stake, not a shared split.
+    let r1 = s.staking.pending_rewards(&s.user);
+    let r2 = s.staking.pending_rewards(&user2);
+    assert_eq!(r1, 100 * UNIT);
+    assert_eq!(r2, 300 * UNIT);
+}
+
+/// A stake with zero duration (stake and check immediately) accrues nothing.
+#[test]
+fn zero_duration_stake_accrues_nothing() {
+    let s = setup();
+    s.staking.stake(&s.user, &(1_000 * UNIT));
+    // No time advance.
+    assert_eq!(s.staking.pending_rewards(&s.user), 0);
+}
+
+/// LP tokens are transferred to the contract on stake and returned on unstake.
+#[test]
+fn lp_token_moves_on_stake_and_unstake() {
+    let s = setup();
+    fund(&s, 1_000 * UNIT);
+    let initial_balance = s.lp.balance(&s.user);
+    s.staking.stake(&s.user, &(500 * UNIT));
+
+    assert_eq!(s.lp.balance(&s.user), initial_balance - 500 * UNIT);
+    assert_eq!(s.lp.balance(&s.id), 500 * UNIT);
+
+    advance(&s, COOLDOWN + 1);
+    s.staking.request_unstake(&s.user);
+    advance(&s, COOLDOWN);
+    s.staking.unstake(&s.user);
+
+    assert_eq!(s.lp.balance(&s.user), initial_balance);
+    assert_eq!(s.lp.balance(&s.id), 0);
+}
+
+// ---------------------------------------------------------------------------
+// Issue #80 – Fixed-point precision for reward distribution
+// ---------------------------------------------------------------------------
+
+/// The fixed-point scale factor is 1e7 (RATE_SCALE). Verify its use in the
+/// reward formula produces exact results for clean inputs.
+#[test]
+fn reward_formula_uses_documented_scale_factor() {
+    // 1_000 units * 10% APR for 1 year = 100 units exactly.
+    // The scale factor (1e7) cancels: amount * rate / (RATE_SCALE * SECONDS_PER_YEAR) * elapsed.
+    assert_eq!(
+        accrued_rewards(1_000 * UNIT, RATE, SECONDS_PER_YEAR),
+        Some(100 * UNIT)
+    );
+    // Half the stake → half the reward.
+    assert_eq!(
+        accrued_rewards(500 * UNIT, RATE, SECONDS_PER_YEAR),
+        Some(50 * UNIT)
+    );
+    // Double the rate → double the reward.
+    assert_eq!(
+        accrued_rewards(1_000 * UNIT, 2 * RATE, SECONDS_PER_YEAR),
+        Some(200 * UNIT)
+    );
+}
+
+/// Rewards round down (in favour of the contract) so a dust stake with tiny
+/// elapsed time earns 0 rather than rounding up and draining the pool.
+#[test]
+fn reward_rounds_down_in_favor_of_contract() {
+    // 1 stroop at 10% APR for 1 second is far below one stroop; rounds to 0.
+    assert_eq!(accrued_rewards(1, RATE, 1), Some(0));
+    // Even a larger dust amount for a very short time rounds to 0.
+    assert_eq!(accrued_rewards(UNIT - 1, RATE, 1), Some(0));
+}
+
+/// Long durations and high rates do not overflow.
+#[test]
+fn long_duration_high_rate_no_overflow() {
+    // 100% APR for 10 years on a large principal.
+    let principal = 100_000 * UNIT;
+    for years in 1u64..=10 {
+        let result = accrued_rewards(principal, RATE_SCALE, SECONDS_PER_YEAR * years);
+        assert!(result.is_some(), "overflowed at year {years}");
+    }
+    // MAX principal at MAX rate for one year — uses split-division, must succeed.
+    assert!(accrued_rewards(i128::MAX / 4, RATE_SCALE, SECONDS_PER_YEAR).is_some());
+    // Truly extreme input — expect None (documented overflow boundary).
+    assert_eq!(
+        accrued_rewards(i128::MAX, RATE_SCALE, SECONDS_PER_YEAR * 2),
+        None
+    );
+}
+
+/// Total rewards claimed across two stakers cannot exceed what was funded.
+#[test]
+fn total_claimed_cannot_exceed_reward_reserve() {
+    let s = setup();
+    // Fund exactly what two stakers will earn: 2 × (1_000 * 10% * 1yr) = 200 UNIT.
+    let per_staker_reward = 100 * UNIT;
+    let reserve = 2 * per_staker_reward;
+    fund(&s, reserve);
+
+    let user2 = Address::generate(&s.e);
+    StellarAssetClient::new(&s.e, &s.lp.address).mint(&user2, &(1_000 * UNIT));
+
+    s.staking.stake(&s.user, &(1_000 * UNIT));
+    s.staking.stake(&user2, &(1_000 * UNIT));
+    advance(&s, SECONDS_PER_YEAR);
+
+    let r1 = s.staking.claim(&s.user);
+    assert_eq!(r1, per_staker_reward);
+
+    // Pool has exactly one staker's reward left; user2's pending matches.
+    assert_eq!(s.staking.pending_rewards(&user2), per_staker_reward);
+    assert_eq!(s.staking.reward_pool(), per_staker_reward);
+
+    let r2 = s.staking.claim(&user2);
+    assert_eq!(r2, per_staker_reward);
+
+    // Combined claims equal the full reserve — nothing left, nothing over-paid.
+    assert_eq!(r1 + r2, reserve);
+    assert_eq!(s.staking.reward_pool(), 0);
+}
 #[test]
 fn set_admin_requires_admin() {
     let s = setup();

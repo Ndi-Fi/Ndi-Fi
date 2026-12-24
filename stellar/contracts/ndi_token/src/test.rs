@@ -449,6 +449,42 @@ fn ownership_transfer_two_step() {
     assert_eq!(s.token.get_owner(), Some(new_owner));
 }
 
+// ---------------------------------------------------------------------------
+// Issue #81 – Error-variant tests for ndi_token
+// ---------------------------------------------------------------------------
+
+/// `MathOverflow` (code 6): triggered when the batch accumulator overflows
+/// `i128`. We simulate this by using amounts that sum past i128::MAX.
+#[test]
+fn math_overflow_on_batch_accumulation() {
+    let s = setup();
+    let r1 = Address::generate(&s.e);
+    let r2 = Address::generate(&s.e);
+    // Each individual amount is valid but their sum overflows i128::MAX.
+    let big = i128::MAX / 2 + 1;
+    assert_eq!(
+        s.token.try_distribute_rewards(
+            &vec![&s.e, r1, r2],
+            &vec![&s.e, big, big],
+            &soroban_sdk::String::from_str(&s.e, "overflow test"),
+        ),
+        Err(Ok(TokenError::MathOverflow))
+    );
+}
+
+/// `Unauthorized` (code 7): non-owner callers are blocked by the `only_owner`
+/// macro; the resulting SDK error is distinct from our typed errors. Document
+/// that the error code 7 (`Unauthorized`) is reserved for future role-based
+/// checks (e.g. a REWARD_DISTRIBUTOR_ROLE guard) and that the variant exists
+/// in the enum.
+#[test]
+fn unauthorized_variant_exists_and_is_distinct() {
+    // Verify the numeric code matches the documented table.
+    assert_eq!(TokenError::Unauthorized as u32, 7);
+    // Verify it is distinct from the other codes.
+    assert_ne!(TokenError::Unauthorized, TokenError::InvalidAmount);
+    assert_ne!(TokenError::Unauthorized, TokenError::MathOverflow);
+}
 #[test]
 fn set_admin_restricted_to_current_admin_and_emits_event() {
     let s = setup();

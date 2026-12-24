@@ -55,7 +55,7 @@ pub enum TokenError {
     ExceedsMaxSupply = 5,
     /// Arithmetic overflow.
     MathOverflow = 6,
-    /// Operator is not the current owner.
+    /// Caller does not hold the required role for this action.
     Unauthorized = 7,
 }
 
