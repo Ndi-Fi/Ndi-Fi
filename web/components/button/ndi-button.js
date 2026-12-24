@@ -60,12 +60,24 @@ export class NdiButton extends HTMLElement {
 
   /** Forward focus to the inner native button (also handled by delegatesFocus). */
   focus(options) {
+    if (!this._built) this.#build();
     this._button?.focus(options);
   }
 
   blur() {
     this._button?.blur();
   }
+
+  /** Reflect host-level focus so the focus ring is visible even when the
+   *  inner button is focused programmatically or via delegatesFocus. */
+  #onFocusIn = () => {
+    this.setAttribute('data-focused', '');
+  };
+
+  #onFocusOut = () => {
+    this.removeAttribute('data-focused');
+  };
+=======
 
   /** Click the underlying button when interactive; no-op when disabled/loading. */
   click() {
@@ -116,6 +128,8 @@ export class NdiButton extends HTMLElement {
     // already suppresses it in browsers; this makes the behaviour explicit and
     // testable.
     this._button.addEventListener('click', this.#onClickGuard);
+    this._button.addEventListener('focus', this.#onFocusIn);
+    this._button.addEventListener('blur', this.#onFocusOut);
 
     root.append(link, this._button);
     this._built = true;
@@ -150,6 +164,16 @@ export class NdiButton extends HTMLElement {
     if (loading) this._button.setAttribute('aria-busy', 'true');
     else this._button.removeAttribute('aria-busy');
 
+    // Expose the disabled state to assistive technology on the host as well,
+    // since the host is the element authors and tests interact with.
+    if (inactive) this.setAttribute('aria-disabled', 'true');
+    else this.removeAttribute('aria-disabled');
+
+    // Keep the host out of the tab order only when it cannot be focused at all;
+    // the inner native button handles tabbing otherwise.
+    if (inactive) this.setAttribute('tabindex', '-1');
+    else this.removeAttribute('tabindex');
+
     this._spinner.hidden = !loading;
     this.classList.toggle('ndi-button--full-width', fullWidth);
   }
@@ -167,6 +191,12 @@ export class NdiButton extends HTMLElement {
       event.stopImmediatePropagation();
     }
   };
+
+  disconnectedCallback() {
+    this._button?.removeEventListener('focus', this.#onFocusIn);
+    this._button?.removeEventListener('blur', this.#onFocusOut);
+    this.removeAttribute('data-focused');
+  }
 }
 
 if (typeof HTMLElement === 'function' && typeof customElements !== 'undefined') {

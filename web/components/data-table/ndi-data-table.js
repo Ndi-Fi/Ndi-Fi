@@ -349,6 +349,11 @@ export class NdiDataTable extends HTMLElement {
       const fallback = action === 'clear-filters' ? 'query' : action === 'sort' ? 'sort-key' : null;
       if (fallback) target = this.#root.querySelector(`[data-control="${fallback}"]`);
     }
+    if (!target) {
+      // Last resort: keep focus inside the table rather than dropping it to
+      // the document body after a re-render.
+      target = this.#root.querySelector('[data-control="query"], button[data-action]:not([disabled])');
+    }
     if (!target) return;
 
     target.focus({ preventScroll: true });
@@ -401,7 +406,7 @@ export class NdiDataTable extends HTMLElement {
             : this.#renderTable(model);
 
     return `
-      <section class="ndi-data-table" aria-labelledby="${id}-title" aria-busy="${loading}">
+      <section class="ndi-data-table" role="region" aria-labelledby="${id}-title" aria-busy="${loading}">
         <header class="ndi-data-table__header">
           <div>
             <h2 class="ndi-data-table__title" id="${id}-title">${label}</h2>
@@ -410,7 +415,7 @@ export class NdiDataTable extends HTMLElement {
         </header>
 
         ${this.#renderToolbar(model, loading, bodyId)}
-        <div class="ndi-data-table__body" id="${bodyId}">${body}</div>
+        <div class="ndi-data-table__body" id="${bodyId}" role="group" aria-label="${label} rows">${body}</div>
         ${this.#renderPagination(model, loading)}
       </section>`;
   }
@@ -490,18 +495,18 @@ export class NdiDataTable extends HTMLElement {
             </button>`
           : escapeHtml(column.label);
 
-        return `<th scope="col" class="${column.align === 'end' ? 'ndi-data-table__cell--end' : ''}"${ariaSort}>${content}</th>`;
+        return `<th scope="col" role="columnheader" class="${column.align === 'end' ? 'ndi-data-table__cell--end' : ''}"${ariaSort}>${content}</th>`;
       })
       .join('');
 
     const rows = model.rows.map((row) => this.#renderTableRow(row, model)).join('');
 
     return `
-      <div class="ndi-data-table__scroll">
-        <table class="ndi-data-table__table">
+      <div class="ndi-data-table__scroll" role="region" aria-label="${escapeHtml(this.#label)} table" tabindex="0">
+        <table class="ndi-data-table__table" role="table" aria-label="${escapeHtml(this.#label)}">
           <caption class="ndi-data-table__sr-only">${escapeHtml(this.#label)}</caption>
-          <thead><tr>${head}</tr></thead>
-          <tbody>${rows}</tbody>
+          <thead role="rowgroup"><tr role="row">${head}</tr></thead>
+          <tbody role="rowgroup">${rows}</tbody>
         </table>
       </div>`;
   }
@@ -511,12 +516,12 @@ export class NdiDataTable extends HTMLElement {
       .map((column, index) => {
         const content = this.#renderCell(row, column, model.locale);
         if (index === 0) {
-          return `<th scope="row" class="${column.align === 'end' ? 'ndi-data-table__cell--end' : ''}">${content}</th>`;
+          return `<th scope="row" role="rowheader" class="${column.align === 'end' ? 'ndi-data-table__cell--end' : ''}">${content}</th>`;
         }
-        return `<td class="${column.align === 'end' ? 'ndi-data-table__cell--end' : ''}">${content}</td>`;
+        return `<td role="cell" class="${column.align === 'end' ? 'ndi-data-table__cell--end' : ''}">${content}</td>`;
       })
       .join('');
-    return `<tr>${cells}</tr>`;
+    return `<tr role="row">${cells}</tr>`;
   }
 
   #renderCards(model) {
@@ -601,9 +606,9 @@ export class NdiDataTable extends HTMLElement {
     return `
       <footer class="ndi-data-table__pagination">
         <p class="ndi-data-table__summary" id="${id}-summary">${description}</p>
-        <nav class="ndi-data-table__pager" aria-label="${escapeHtml(this.#label)} pages">
+        <nav class="ndi-data-table__pager" aria-label="${escapeHtml(this.#label)} pages" aria-describedby="${id}-summary">
           <button class="ndi-data-table__button" type="button" data-action="prev-page" aria-label="Previous page"${model.page <= 1 || loading ? ' disabled' : ''}>Previous</button>
-          <ul class="ndi-data-table__pages">${pages}</ul>
+          <ul class="ndi-data-table__pages" role="list">${pages}</ul>
           <button class="ndi-data-table__button" type="button" data-action="next-page" aria-label="Next page"${model.page >= model.pageCount || loading ? ' disabled' : ''}>Next</button>
         </nav>
       </footer>`;

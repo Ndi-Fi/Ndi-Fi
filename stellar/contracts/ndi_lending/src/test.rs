@@ -7,8 +7,8 @@ use soroban_sdk::{
 };
 
 use crate::{
-    interest::SECONDS_PER_YEAR, AdminChanged, AdminProposed, Borrowed, LendingError, NdiLending,
-    NdiLendingClient, Repaid, Upgraded,
+    interest::SECONDS_PER_YEAR, AdminChanged, AdminProposed, BorrowerUpdated, Borrowed,
+    LendingError, NdiLending, NdiLendingClient, Repaid, Upgraded,
 };
 
 const UNIT: i128 = 10_000_000;
@@ -713,6 +713,239 @@ fn second_depositor_gets_fair_shares_after_interest() {
     s.asset_admin.mint(&late, &(110 * UNIT));
     let shares = s.vault.deposit(&(110 * UNIT), &late, &late, &late);
     assert!(shares > 99 * UNIT && shares <= 100 * UNIT);
+}
+
+#[test]
+fn deposit_accrue_withdraw_yields_expected_share_price() {
+    let s = setup();
+    let shares = deposit(&s, 1_000 * UNIT);
+    s.vault.set_borrower(&Some(s.borrower.clone()));
+    s.vault.borrow(&(1_000 * UNIT));
+
+    advance(&s, SECONDS_PER_YEAR);
+    // 10% APR on 1,000 over one year => 1,100 total assets for 1,000 shares.
+    assert_eq!(s.vault.total_debt(), 1_100 * UNIT);
+    assert_eq!(s.vault.total_assets(), 1_100 * UNIT);
+
+    s.vault.repay(&s.borrower, &(1_100 * UNIT));
+    assert_eq!(s.vault.total_debt(), 0);
+
+    let assets = s.vault.withdraw(&shares, &s.user, &s.user, &s.user);
+    // Share price is 1.1, so 1,000 shares redeem for ~1,100 units.
+    assert!((1_100 * UNIT - 1..=1_100 * UNIT).contains(&assets));
+    assert_eq!(s.vault.balance(&s.user), 0);
+    assert_eq!(s.vault.total_assets(), 0);
+}
+
+#[test]
+fn share_price_is_monotonic_non_decreasing() {
+    let s = setup();
+    deposit(&s, 1_000 * UNIT);
+    s.vault.set_borrower(&Some(s.borrower.clone()));
+    s.vault.borrow(&(500 * UNIT));
+
+    let mut prev_price = s.vault.total_assets();
+    for _ in 0..6 {
+        advance(&s, SECONDS_PER_YEAR / 12);
+        // Touch the debt so interest is accrued and capitalised.
+        s.vault.repay(&s.borrower, &1);
+        let price = s.vault.total_assets();
+        assert!(price >= prev_price, "share price decreased");
+        prev_price = price;
+    }
+    assert!(prev_price > 1_000 * UNIT);
+}
+
+#[test]
+fn multiple_depositors_share_interest_proportionally() {
+    let s = setup();
+    let alice = s.user.clone();
+    let bob = Address::generate(&s.e);
+    s.asset_admin.mint(&bob, &(1_000 * UNIT));
+
+    let alice_shares = s.vault.deposit(&(1_000 * UNIT), &alice, &alice, &alice);
+    let bob_shares = s.vault.deposit(&(1_000 * UNIT), &bob, &bob, &bob);
+    assert_eq!(alice_shares, 1_000 * UNIT);
+    assert_eq!(bob_shares, 1_000 * UNIT);
+
+    s.vault.set_borrower(&Some(s.borrower.clone()));
+    s.vault.borrow(&(1_000 * UNIT));
+    advance(&s, SECONDS_PER_YEAR);
+    // 100 units of interest split evenly between equal depositors.
+    s.vault.repay(&s.borrower, &(1_100 * UNIT));
+
+    let alice_assets = s.vault.redeem(&alice_shares, &alice, &alice, &alice);
+    let bob_assets = s.vault.redeem(&bob_shares, &bob, &bob, &bob);
+    assert!((1_050 * UNIT - 1..=1_050 * UNIT).contains(&alice_assets));
+    assert!((1_050 * UNIT - 1..=1_050 * UNIT).contains(&bob_assets));
+    assert!((alice_assets - bob_assets).abs() <= 1);
+}
+
+#[test]
+fn early_repayment_updates_share_price() {
+    let s = setup();
+    let shares = deposit(&s, 1_000 * UNIT);
+    s.vault.set_borrower(&Some(s.borrower.clone()));
+    s.vault.borrow(&(1_000 * UNIT));
+
+    // Repay after half a year: 5% interest => 1,050 total assets.
+    advance(&s, SECONDS_PER_YEAR / 2);
+    let remaining = s.vault.repay(&s.borrower, &(1_050 * UNIT));
+    assert_eq!(remaining, 0);
+    assert_eq!(s.vault.total_debt(), 0);
+    assert_eq!(s.vault.total_assets(), 1_050 * UNIT);
+
+    let assets = s.vault.withdraw(&shares, &s.user, &s.user, &s.user);
+    assert!((1_050 * UNIT - 1..=1_050 * UNIT).contains(&assets));
+}
+
+#[test]
+fn dust_and_large_deposits_round_deterministically() {
+    let s = setup();
+    // Dust deposit: 1 stroop of assets mints 1 share at the initial price.
+    let dust = deposit(&s, 1);
+    assert_eq!(dust, 1);
+    assert_eq!(s.vault.balance(&s.user), 1);
+
+    // Large deposit near the cap.
+    let whale = Address::generate(&s.e);
+    s.asset_admin.mint(&whale, &(90_000 * UNIT));
+    let whale_shares = s.vault.deposit(&(90_000 * UNIT), &whale, &whale, &whale);
+    assert_eq!(whale_shares, 90_000 * UNIT);
+    assert_eq!(s.vault.total_assets(), 90_000 * UNIT + 1);
+}
+
+#[test]
+fn deposit_rounds_in_favor_of_vault() {
+    let s = setup();
+    deposit(&s, 1_000 * UNIT);
+    s.vault.set_borrower(&Some(s.borrower.clone()));
+    s.vault.borrow(&(1_000 * UNIT));
+    advance(&s, SECONDS_PER_YEAR);
+    s.vault.repay(&s.borrower, &(1_100 * UNIT));
+
+    // Share price is 1.1; depositing 1 stroop must not mint a full share.
+    let late = Address::generate(&s.e);
+    s.asset_admin.mint(&late, &1);
+    let shares = s.vault.deposit(&1, &late, &late, &late);
+    // floor(1 * 1_000 / 1_100) == 0 shares; vault keeps the dust.
+    assert_eq!(shares, 0);
+    assert_eq!(s.vault.balance(&late), 0);
+}
+
+#[test]
+fn withdraw_rounds_in_favor_of_depositor() {
+    let s = setup();
+    let shares = deposit(&s, 1_000 * UNIT);
+    s.vault.set_borrower(&Some(s.borrower.clone()));
+    s.vault.borrow(&(1_000 * UNIT));
+    advance(&s, SECONDS_PER_YEAR);
+    s.vault.repay(&s.borrower, &(1_100 * UNIT));
+
+    // Redeeming 1 share at price 1.1 yields floor(1.1) == 1 stroop.
+    let assets = s.vault.redeem(&1, &s.user, &s.user, &s.user);
+    assert_eq!(assets, 1);
+    assert_eq!(s.vault.balance(&s.user), shares - 1);
+}
+
+#[test]
+fn zero_deposit_mints_no_shares() {
+    let s = setup();
+    let u = &s.user;
+    assert_eq!(
+        s.vault.try_deposit(&0, u, u, u),
+        Err(Ok(err(LendingError::InvalidAmount)))
+    );
+    assert_eq!(s.vault.balance(&s.user), 0);
+    assert_eq!(s.vault.total_assets(), 0);
+}
+
+#[test]
+fn sum_of_shares_equals_total_shares() {
+    let s = setup();
+    let mut holders: std::vec::Vec<(Address, i128)> = std::vec::Vec::new();
+    let mut total = 0_i128;
+
+    for i in 0..8_i128 {
+        let who = Address::generate(&s.e);
+        let amount = (i + 1) * 37 * UNIT + i;
+        s.asset_admin.mint(&who, &amount);
+        let shares = s.vault.deposit(&amount, &who, &who, &who);
+        total += shares;
+        holders.push((who, shares));
+        assert_eq!(s.vault.total_assets(), total);
+    }
+
+    // Withdraw from a subset of holders.
+    for (who, shares) in holders.iter().take(4) {
+        let half = shares / 2;
+        if half > 0 {
+            s.vault.withdraw(&half, who, who, who);
+            total -= half;
+        }
+    }
+
+    let sum: i128 = holders
+        .iter()
+        .map(|(who, _)| s.vault.balance(who))
+        .sum();
+    assert_eq!(sum, total);
+    assert_eq!(sum, s.vault.total_assets());
+}
+
+#[test]
+fn borrow_by_approved_borrower_succeeds() {
+    let s = setup();
+    deposit(&s, 1_000 * UNIT);
+    s.vault.set_borrower(&Some(s.borrower.clone()));
+    s.vault.borrow(&(100 * UNIT));
+    assert_eq!(s.vault.total_debt(), 100 * UNIT);
+    assert_eq!(s.asset.balance(&s.borrower), 10_100 * UNIT);
+}
+
+#[test]
+fn borrow_by_non_approved_address_is_rejected() {
+    let s = setup();
+    deposit(&s, 1_000 * UNIT);
+    s.vault.set_borrower(&Some(s.borrower.clone()));
+
+    let attacker = Address::generate(&s.e);
+    sign_as(&s, &attacker, "borrow", (100_i128,).into_val(&s.e));
+    assert_eq!(
+        s.vault.try_borrow(&(100 * UNIT)),
+        Err(Ok(err(LendingError::UnauthorizedBorrower)))
+    );
+    s.e.mock_all_auths();
+    assert_eq!(s.vault.total_debt(), 0);
+}
+
+#[test]
+fn owner_can_reassign_borrower_and_old_borrower_is_rejected() {
+    let s = setup();
+    deposit(&s, 1_000 * UNIT);
+    s.vault.set_borrower(&Some(s.borrower.clone()));
+
+    let new_borrower = Address::generate(&s.e);
+    s.vault.set_borrower(&Some(new_borrower.clone()));
+    assert_eq!(s.vault.borrower(), Some(new_borrower.clone()));
+
+    let expected = BorrowerUpdated {
+        borrower: Some(new_borrower.clone()),
+    }
+    .to_xdr(&s.e, &s.id);
+    assert!(s.e.events().all().events().contains(&expected));
+
+    // Old borrower is no longer allowed.
+    sign_as(&s, &s.borrower, "borrow", (100_i128).into_val(&s.e));
+    assert_eq!(
+        s.vault.try_borrow(&(100 * UNIT)),
+        Err(Ok(err(LendingError::UnauthorizedBorrower)))
+    );
+    s.e.mock_all_auths();
+
+    // New borrower succeeds.
+    s.vault.borrow(&(100 * UNIT));
+    assert_eq!(s.vault.total_debt(), 100 * UNIT);
 }
 
 #[test]

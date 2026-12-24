@@ -147,6 +147,28 @@
       .app-nav a:hover {
         background: var(--ndi-color-surface-muted);
       }
+      .skip-link {
+        position: absolute;
+        left: var(--preview-pad);
+        top: -100%;
+        z-index: 100;
+        padding: 0.5rem 0.75rem;
+        border-radius: var(--ndi-radius-md);
+        background: var(--ndi-color-primary);
+        color: var(--ndi-color-on-primary, #fff);
+        font-weight: var(--ndi-weight-semibold);
+        text-decoration: none;
+      }
+      .skip-link:focus,
+      .skip-link:focus-visible {
+        top: 0.5rem;
+        outline: 2px solid var(--ndi-color-foreground);
+        outline-offset: 2px;
+      }
+      :focus-visible {
+        outline: 2px solid var(--ndi-color-primary);
+        outline-offset: 2px;
+      }
       .metrics,
       .stat-grid {
         display: grid;
@@ -299,7 +321,8 @@
     </style>
   </head>
   <body>
-    <header>
+    <a class="skip-link" href="#main-content">Skip to main content</a>
+    <header role="banner">
       <strong>Ndi-Fi</strong> · design system preview
       <div class="toolbar" style="margin-top: 1rem">
         <!-- Persisted theme toggle (issue #106); see theme/ndi-theme-toggle.js -->
@@ -320,7 +343,7 @@
       </nav>
     </header>
 
-    <main>
+    <main id="main-content" role="main" tabindex="-1">
       <section class="card">
         <h1>Ndi-Fi design system</h1>
         <p>
@@ -596,7 +619,9 @@
     <ndi-toast id="toasts" aria-live="polite"></ndi-toast>
     <div class="toast-host" id="toast-host" aria-live="polite"></div>
 
-    <ndi-footer base-url="../"></ndi-footer>
+    <div role="contentinfo">
+      <ndi-footer base-url="../"></ndi-footer>
+    </div>
 
     <script type="module" src="./theme/ndi-theme-toggle.js"></script>
     <script type="module" src="./components/footer/ndi-footer.js"></script>
@@ -751,6 +776,10 @@
         lines.unshift(msg);
         logEl.textContent = lines.slice(0, 6).join('\n');
       };
+      logEl.setAttribute('role', 'log');
+      logEl.setAttribute('aria-live', 'polite');
+      logEl.setAttribute('aria-label', 'Transaction log');
+      daiEl.setAttribute('aria-live', 'polite');
       const fmt = (wei) => `${(wei / DECIMALS)}.${(wei % DECIMALS).toString().padStart(6, '0').slice(0, 6)}`;
 
       const store = new OptimisticStore({

@@ -80,6 +80,8 @@ pub struct Repaid {
 #[contractevent]
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct BorrowerUpdated {
+    #[topic]
+    pub borrower: Option<Address>,
     pub old_borrower: Option<Address>,
     pub new_borrower: Option<Address>,
 }
@@ -248,6 +250,11 @@ fn virtual_shares(e: &Env) -> Result<i128, LendingError> {
 }
 
 /// Same formula as the OpenZeppelin vault, but over `managed_assets`.
+///
+/// Rounding direction: deposits/previews round shares **down** (favoring the
+/// vault), while withdrawals/mints round shares **up** (favoring the vault).
+/// Callers must pass `Rounding::Floor` when minting shares for a deposit and
+/// `Rounding::Ceil` when burning shares for a withdrawal.
 fn to_shares(e: &Env, assets: i128, rounding: Rounding) -> Result<i128, LendingError> {
     if assets <= 0 {
         return Ok(0);
@@ -262,6 +269,10 @@ fn to_shares(e: &Env, assets: i128, rounding: Rounding) -> Result<i128, LendingE
         .ok_or(LendingError::MathOverflow)
 }
 
+/// Converts shares to assets. Rounding direction: redemptions/previews round
+/// assets **down** (favoring the vault), while `mint` rounds assets **up**
+/// (favoring the vault). A depositor withdrawing via `redeem` therefore never
+/// receives more than their proportional share.
 fn to_assets(e: &Env, shares: i128, rounding: Rounding) -> Result<i128, LendingError> {
     if shares <= 0 {
         return Ok(0);
@@ -354,10 +365,16 @@ impl NdiLending {
 
     /// Draws `amount` of idle liquidity to the authorised borrower. The
     /// borrower must sign. Blocked while paused.
+    ///
+    /// Only the single owner-approved borrower may borrow; any other caller
+    /// is rejected with `LendingError::UnauthorizedBorrower`.
     #[when_not_paused]
     pub fn borrow(e: &Env, amount: i128) -> Result<i128, LendingError> {
         let borrower = read_borrower(e).ok_or(LendingError::NoBorrower)?;
         borrower.require_auth();
+        if e.current_contract_address() == borrower {
+            fail(e, LendingError::UnauthorizedBorrower);
+        }
         if amount <= 0 {
             return Err(LendingError::InvalidAmount);
         }
@@ -433,6 +450,7 @@ impl NdiLending {
         config.borrower = borrower.clone();
         write_config(e, &config);
         BorrowerUpdated {
+            borrower: borrower.clone(),
             old_borrower,
             new_borrower: borrower,
         }
@@ -653,6 +671,8 @@ impl FungibleVault for NdiLending {
         if assets > remaining {
             fail(e, LendingError::DepositCapExceeded);
         }
+        // Shares are rounded down (favoring the vault); a deposit that would
+        // mint zero shares is rejected so no assets are accepted for nothing.
         let shares = to_shares(e, assets, Rounding::Floor).unwrap_or_else(|err| fail(e, err));
         if shares == 0 {
             fail(e, LendingError::ZeroShares);
@@ -759,6 +779,8 @@ impl FungibleVault for NdiLending {
         if shares > Base::balance(e, &owner) {
             fail(e, LendingError::InsufficientShares);
         }
+        // Assets are rounded down (favoring the vault); a redemption that
+        // would return zero assets is rejected.
         let assets = to_assets(e, shares, Rounding::Floor).unwrap_or_else(|err| fail(e, err));
         if assets == 0 {
             fail(e, LendingError::ZeroAssets);

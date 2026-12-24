@@ -162,6 +162,7 @@ export class NdiOnboardingTour extends HTMLElement {
       'aria-labelledby': `${id}-title`,
       'aria-describedby': `${id}-body ${id}-keys`,
       'aria-keyshortcuts': 'ArrowLeft ArrowRight Escape',
+      tabindex: '-1',
       hidden: '',
     });
 
@@ -170,6 +171,7 @@ export class NdiOnboardingTour extends HTMLElement {
     this._progress = el(doc, 'p', 'ndi-tour__progress');
     this._close = el(doc, 'button', 'ndi-tour__close', { type: 'button' });
     this._close.innerHTML = iconSvg('close', { size: 'sm' });
+    this._progress.setAttribute('aria-live', 'polite');
     header.append(this._icon, this._progress, this._close);
 
     this._title = el(doc, 'h2', 'ndi-tour__title', { id: `${id}-title`, tabindex: '-1' });
@@ -177,7 +179,7 @@ export class NdiOnboardingTour extends HTMLElement {
     this._points = el(doc, 'ul', 'ndi-tour__points');
 
     this._ack = el(doc, 'label', 'ndi-tour__ack');
-    this._ackBox = el(doc, 'input', null, { type: 'checkbox' });
+    this._ackBox = el(doc, 'input', null, { type: 'checkbox', id: `${id}-ack` });
     this._ackText = el(doc, 'span');
     this._ack.append(this._ackBox, this._ackText);
 
@@ -207,6 +209,7 @@ export class NdiOnboardingTour extends HTMLElement {
     this._panel.addEventListener('keydown', (event) => {
       if (event.key === 'Escape') {
         event.preventDefault?.();
+        event.stopPropagation?.();
         this.controller.skip();
       } else if (event.key === 'ArrowRight') {
         event.preventDefault?.();
@@ -283,7 +286,7 @@ export class NdiOnboardingTour extends HTMLElement {
 
     if (['start', 'next', 'back', 'replay'].includes(reason)) {
       if (reason === 'start' || reason === 'replay') this._returnFocus ??= this.ownerDocument.activeElement;
-      this._title.focus?.();
+      this._title.focus?.({ preventScroll: true });
     }
   }
 
@@ -387,13 +390,13 @@ export class NdiHint extends HTMLElement {
   #build() {
     const doc = this.ownerDocument;
     const link = el(doc, 'link', null, { rel: 'stylesheet', href: new URL('./ndi-onboarding.css', import.meta.url).href });
-    this._box = el(doc, 'aside', 'ndi-hint', { hidden: '' });
+    this._box = el(doc, 'aside', 'ndi-hint', { role: 'status', 'aria-live': 'polite', hidden: '' });
     this._icon = el(doc, 'span', 'ndi-hint__icon', { 'aria-hidden': 'true' });
     const text = el(doc, 'div', 'ndi-hint__text');
     this._title = el(doc, 'p', 'ndi-hint__title');
     this._body = el(doc, 'p', 'ndi-hint__body');
     text.append(this._title, this._body);
-    this._dismiss = el(doc, 'button', 'ndi-hint__dismiss', { type: 'button' });
+    this._dismiss = el(doc, 'button', 'ndi-hint__dismiss', { type: 'button', 'aria-label': 'Dismiss hint' });
     this._dismiss.addEventListener('click', () => this.dismiss());
     this._box.append(this._icon, text, this._dismiss);
     this.shadowRoot.append(link, this._box);
