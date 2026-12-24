@@ -25,18 +25,21 @@
  * <ndi-onboarding-tour>
  *   attributes  autostart          open on load if the user hasn't seen the tour
  *               wallet-connected   reflect wallet state (hides the connect step)
+ *               lang               tour language (en, es, fr); defaults to <html lang>
  *   methods     start() · replay() · skip()
  *   events      ndi-onboarding-change         detail: { status, stepId, reason }
  *               ndi-onboarding-connect-wallet the step's "Connect wallet" CTA
- *   keyboard    Esc skips the tour · focus moves to each step's heading
+ *   keyboard    → next · ← back · Esc skips the tour · focus moves to each step's heading
  *
  * <ndi-hint>
  *   attributes  hint-id  key from DEFAULT_HINTS
+ *               lang     hint language; defaults to <html lang>
  *   events      ndi-hint-dismiss  detail: { id }
  */
 
 import { createOnboarding, TOUR_STATUS } from './onboarding-model.js';
 import { iconSvg } from '../icon/icons.js';
+import { getTourStrings, localizeHint, localizeStep } from './onboarding-locales.js';
 
 let shared = null;
 
@@ -61,6 +64,11 @@ function el(doc, tag, cls, attrs = {}) {
   return node;
 }
 
+/** Language for an element: its own `lang`, else the document's, else English. */
+function langOf(node) {
+  return node.getAttribute('lang') || node.ownerDocument?.documentElement?.getAttribute?.('lang') || 'en';
+}
+
 function show(node, visible) {
   if (visible) node.removeAttribute('hidden');
   else node.setAttribute('hidden', '');
@@ -68,7 +76,7 @@ function show(node, visible) {
 
 export class NdiOnboardingTour extends HTMLElement {
   static get observedAttributes() {
-    return ['wallet-connected'];
+    return ['wallet-connected', 'lang'];
   }
 
   constructor() {
@@ -109,6 +117,12 @@ export class NdiOnboardingTour extends HTMLElement {
 
   attributeChangedCallback(name) {
     if (name === 'wallet-connected' && this._built) this.#syncWallet();
+    if (name === 'lang' && this._built) this.#render();
+  }
+
+  /** The resolved tour language ('en', 'es' or 'fr'). */
+  get locale() {
+    return getTourStrings(langOf(this)).locale;
   }
 
   start() {
@@ -146,14 +160,15 @@ export class NdiOnboardingTour extends HTMLElement {
       role: 'dialog',
       'aria-modal': 'false',
       'aria-labelledby': `${id}-title`,
-      'aria-describedby': `${id}-body`,
+      'aria-describedby': `${id}-body ${id}-keys`,
+      'aria-keyshortcuts': 'ArrowLeft ArrowRight Escape',
       hidden: '',
     });
 
     const header = el(doc, 'div', 'ndi-tour__header');
     this._icon = el(doc, 'span', 'ndi-tour__icon', { 'aria-hidden': 'true' });
     this._progress = el(doc, 'p', 'ndi-tour__progress');
-    this._close = el(doc, 'button', 'ndi-tour__close', { type: 'button', 'aria-label': 'Skip tour' });
+    this._close = el(doc, 'button', 'ndi-tour__close', { type: 'button' });
     this._close.innerHTML = iconSvg('close', { size: 'sm' });
     header.append(this._icon, this._progress, this._close);
 
@@ -164,22 +179,21 @@ export class NdiOnboardingTour extends HTMLElement {
     this._ack = el(doc, 'label', 'ndi-tour__ack');
     this._ackBox = el(doc, 'input', null, { type: 'checkbox' });
     this._ackText = el(doc, 'span');
-    this._ackText.textContent = 'I understand how borrowing, health factor and liquidation work.';
     this._ack.append(this._ackBox, this._ackText);
 
     this._cta = el(doc, 'button', 'ndi-tour__btn ndi-tour__btn--secondary ndi-tour__cta', { type: 'button' });
 
     const footer = el(doc, 'div', 'ndi-tour__footer');
     this._skip = el(doc, 'button', 'ndi-tour__btn ndi-tour__btn--ghost', { type: 'button' });
-    this._skip.textContent = 'Skip tour';
     const nav = el(doc, 'div', 'ndi-tour__nav');
     this._back = el(doc, 'button', 'ndi-tour__btn ndi-tour__btn--secondary', { type: 'button' });
-    this._back.textContent = 'Back';
     this._next = el(doc, 'button', 'ndi-tour__btn ndi-tour__btn--primary', { type: 'button' });
     nav.append(this._back, this._next);
     footer.append(this._skip, nav);
 
-    this._panel.append(header, this._title, this._body, this._points, this._ack, this._cta, footer);
+    this._keys = el(doc, 'p', 'ndi-tour__sr-only', { id: `${id}-keys` });
+
+    this._panel.append(header, this._title, this._body, this._points, this._ack, this._cta, footer, this._keys);
     this.shadowRoot.append(link, this._panel);
 
     this._close.addEventListener('click', () => this.controller.skip());
@@ -194,6 +208,12 @@ export class NdiOnboardingTour extends HTMLElement {
       if (event.key === 'Escape') {
         event.preventDefault?.();
         this.controller.skip();
+      } else if (event.key === 'ArrowRight') {
+        event.preventDefault?.();
+        this.controller.next(); // refused on the risk step until acknowledged
+      } else if (event.key === 'ArrowLeft') {
+        event.preventDefault?.();
+        this.controller.back();
       }
     });
 
@@ -202,8 +222,16 @@ export class NdiOnboardingTour extends HTMLElement {
 
   #render(snap = this.controller.state, reason = 'render') {
     if (!this._built) return;
-    const step = snap.step;
+    const lang = langOf(this);
+    const t = getTourStrings(lang);
+    const step = localizeStep(snap.step, lang);
     show(this._panel, Boolean(step));
+    this._panel.setAttribute('lang', t.locale);
+    this._close.setAttribute('aria-label', t.ui.skip);
+    this._skip.textContent = t.ui.skip;
+    this._back.textContent = t.ui.back;
+    this._ackText.textContent = t.ui.acknowledge;
+    this._keys.textContent = t.ui.keyboardHelp;
 
     if (reason !== 'render') {
       this.dispatchEvent(
@@ -222,7 +250,7 @@ export class NdiOnboardingTour extends HTMLElement {
     }
 
     this._icon.innerHTML = iconSvg(step.icon || 'info', { size: 'lg' });
-    this._progress.textContent = `Step ${snap.index + 1} of ${snap.total}`;
+    this._progress.textContent = t.ui.progress(snap.index + 1, snap.total);
     this._title.textContent = step.title;
     this._body.textContent = step.body;
 
@@ -238,10 +266,10 @@ export class NdiOnboardingTour extends HTMLElement {
     this._ackBox.checked = snap.riskAcknowledged;
 
     show(this._cta, step.action === 'connect-wallet' && !snap.context.walletConnected);
-    this._cta.textContent = 'Connect wallet';
+    this._cta.textContent = t.ui.connectWallet;
 
     show(this._back, !snap.isFirst);
-    this._next.textContent = snap.isLast ? 'Finish' : 'Next';
+    this._next.textContent = snap.isLast ? t.ui.finish : t.ui.next;
     if (snap.canAdvance) {
       this._next.removeAttribute('disabled');
       this._next.removeAttribute('aria-disabled');
@@ -309,7 +337,7 @@ export class NdiOnboardingTour extends HTMLElement {
 
 export class NdiHint extends HTMLElement {
   static get observedAttributes() {
-    return ['hint-id'];
+    return ['hint-id', 'lang'];
   }
 
   constructor() {
@@ -366,7 +394,6 @@ export class NdiHint extends HTMLElement {
     this._body = el(doc, 'p', 'ndi-hint__body');
     text.append(this._title, this._body);
     this._dismiss = el(doc, 'button', 'ndi-hint__dismiss', { type: 'button' });
-    this._dismiss.textContent = 'Got it';
     this._dismiss.addEventListener('click', () => this.dismiss());
     this._box.append(this._icon, text, this._dismiss);
     this.shadowRoot.append(link, this._box);
@@ -375,7 +402,11 @@ export class NdiHint extends HTMLElement {
 
   #render() {
     const id = this.getAttribute('hint-id');
-    const hint = this.controller.getHint(id);
+    const lang = langOf(this);
+    const t = getTourStrings(lang);
+    const hint = localizeHint(this.controller.getHint(id), lang);
+    this._dismiss.textContent = t.ui.gotIt;
+    this._box.setAttribute('lang', t.locale);
     const visible = Boolean(hint) && this.controller.shouldShowHint(id, { ignoreTrigger: true });
     show(this._box, visible);
     if (visible) this.removeAttribute('hidden');

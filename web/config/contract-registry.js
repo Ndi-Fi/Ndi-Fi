@@ -17,6 +17,38 @@ function normalizeChainId(value) {
 }
 
 /**
+ * Protocol contract metadata used by the centralized typed hooks.
+ * Each entry maps a logical contract key to the registry contract name and
+ * the ABI/type reference consumed by the generated bindings.
+ */
+export const PROTOCOL_CONTRACTS = Object.freeze({
+  vault: Object.freeze({
+    key: 'vault',
+    contractName: 'Vault',
+    abiRef: 'abis/vault',
+    typeRef: 'types/vault',
+  }),
+  lending: Object.freeze({
+    key: 'lending',
+    contractName: 'LendingPool',
+    abiRef: 'abis/lending',
+    typeRef: 'types/lending',
+  }),
+  staking: Object.freeze({
+    key: 'staking',
+    contractName: 'Staking',
+    abiRef: 'abis/staking',
+    typeRef: 'types/staking',
+  }),
+  token: Object.freeze({
+    key: 'token',
+    contractName: 'Token',
+    abiRef: 'abis/token',
+    typeRef: 'types/token',
+  }),
+});
+
+/**
  * Minimal ABIs for the NdiFi protocol contracts. These cover the read/write
  * surface the dApp needs and are shared across all supported chains.
  */
@@ -343,6 +375,7 @@ export function createContractRegistry(config) {
     Object.values(config.networks).map((network) => [normalizeChainId(network.chainId), network]),
   );
   const supportedChainIds = [...networks.keys()].sort((a, b) => a - b);
+  const abis = config.abis && typeof config.abis === 'object' ? config.abis : {};
 
   function getNetworkConfig(chainId) {
     const id = normalizeChainId(chainId);
@@ -407,14 +440,65 @@ export function createContractRegistry(config) {
     return address;
   }
 
-  function getContractAbi(contractName) {
-    const abi = CONTRACT_ABIS[contractName];
-    if (!abi) {
+  function getProtocolContractMeta(contractKey) {
+    const meta = PROTOCOL_CONTRACTS[contractKey];
+    if (!meta) {
       throw new Error(
-        `Unknown contract "${contractName}". Known contracts: ${CONTRACT_NAMES.join(', ')}.`,
+        `Unknown protocol contract "${contractKey}". Known contracts: ${Object.keys(
+          PROTOCOL_CONTRACTS,
+        ).join(', ')}.`,
       );
     }
-    return abi;
+    return meta;
+  }
+
+  function getContractAbi(contractName) {
+    const abi = CONTRACT_ABIS[contractName];
+    if (abi) {
+      return abi;
+    }
+    const meta = PROTOCOL_CONTRACTS[contractName];
+    if (meta) {
+      const protocolAbi = abis[contractName] ?? abis[meta.contractName];
+      if (protocolAbi) {
+        return protocolAbi;
+      }
+      throw new Error(`No ABI registered for protocol contract "${contractName}".`);
+    }
+    throw new Error(
+      `Unknown contract "${contractName}". Known contracts: ${CONTRACT_NAMES.join(', ')}.`,
+    );
+  }
+
+  /**
+   * Resolve the address, ABI and type metadata for a protocol contract on a chain.
+   * Used by the centralized typed hooks so components never hardcode addresses.
+   */
+  function getProtocolContract(chainId, contractKey) {
+    const meta = getProtocolContractMeta(contractKey);
+    const network = getNetworkConfig(chainId);
+    const address = getContractAddress(chainId, meta.contractName);
+    return Object.freeze({
+      chainId: network.chainId,
+      key: meta.key,
+      contractName: meta.contractName,
+      address,
+      abi: getContractAbi(contractKey),
+      abiRef: meta.abiRef,
+      typeRef: meta.typeRef,
+    });
+  }
+
+  function getProtocolContracts(chainId) {
+    const network = getNetworkConfig(chainId);
+    const result = {};
+    for (const contractKey of Object.keys(PROTOCOL_CONTRACTS)) {
+      const meta = PROTOCOL_CONTRACTS[contractKey];
+      if (network.addresses?.[meta.contractName]) {
+        result[contractKey] = getProtocolContract(chainId, contractKey);
+      }
+    }
+    return Object.freeze(result);
   }
 
   /**
@@ -458,6 +542,8 @@ export function createContractRegistry(config) {
     getNetworkConfig,
     getContractAddress,
     getContractAbi,
+    getProtocolContract,
+    getProtocolContracts,
     getContract,
     getContracts,
     getConnectedChainAddresses,
