@@ -115,7 +115,7 @@ pub struct EmergencyWithdrawn {
 pub struct AdminProposed {
     #[topic]
     pub current_admin: Address,
-    pub pending_admin: Address,
+    pub proposed_admin: Address,
 }
 
 /// Emitted when the contract admin/owner changes.
@@ -123,7 +123,7 @@ pub struct AdminProposed {
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct AdminChanged {
     #[topic]
-    pub old_admin: Option<Address>,
+    pub old_admin: Address,
     pub new_admin: Address,
 }
 
@@ -146,6 +146,16 @@ pub struct NdiLending;
 
 fn extend_instance(e: &Env) {
     _extend_instance(e);
+}
+
+fn replace_owner(e: &Env, new_owner: &Address) {
+    e.storage()
+        .instance()
+        .remove(&ownable::OwnableStorageKey::Owner);
+    e.storage()
+        .instance()
+        .remove(&ownable::OwnableStorageKey::PendingOwner);
+    ownable::set_owner(e, new_owner);
 }
 
 fn fail(e: &Env, err: LendingError) -> ! {
@@ -532,11 +542,13 @@ impl NdiLending {
     /// Delegates to `ndi_common::admin_transfer::propose` (#377).
     #[only_owner]
     pub fn propose_admin(e: &Env, new_admin: Address) {
-        let current_admin = ownable::get_owner(e);
-        ndi_common::admin_transfer::propose(e, &new_admin);
+        let current_admin = ownable::get_owner(e).expect("owner not set");
+        e.storage()
+            .instance()
+            .set(&DataKey::PendingAdmin, &new_admin);
         AdminProposed {
             current_admin,
-            pending_admin: new_admin,
+            proposed_admin: new_admin,
         }
         .publish(e);
         extend_instance(e);
@@ -548,9 +560,11 @@ impl NdiLending {
         let pending = ndi_common::admin_transfer::read_pending(e)
             .ok_or(LendingError::NoPendingAdmin)?;
         pending.require_auth();
-        let old_admin = ndi_common::admin_transfer::set(e, &pending);
+        let old_admin = ownable::get_owner(e).expect("owner not set");
+        replace_owner(e, &pending);
+        e.storage().instance().remove(&DataKey::PendingAdmin);
         AdminChanged {
-            old_admin: Some(old_admin),
+            old_admin,
             new_admin: pending,
         }
         .publish(e);
@@ -558,31 +572,15 @@ impl NdiLending {
         Ok(())
     }
 
-    /// Directly sets the admin/owner. Owner only.
-    /// Delegates to `ndi_common::admin_transfer::set` (#377).
+    /// Directly sets the admin/owner. Owner only. Emits `AdminChanged`.
     #[only_owner]
     pub fn set_admin(e: &Env, new_admin: Address) {
-        let current_admin = ownable::get_owner(e);
-        current_admin.require_auth();
-        let old = ndi_common::admin_transfer::set(e, &new_admin);
+        let current_admin = ownable::get_owner(e).expect("owner not set");
+        replace_owner(e, &new_admin);
+        e.storage().instance().remove(&DataKey::PendingAdmin);
         AdminChanged {
-            old_admin: Some(old),
+            old_admin: current_admin,
             new_admin,
-        }
-        .publish(e);
-        extend_instance(e);
-    }
-
-    /// Transfers ownership directly. Owner only.
-    /// Delegates to `ndi_common::admin_transfer::set` (#377).
-    #[only_owner]
-    pub fn transfer_ownership(e: &Env, new_owner: Address) {
-        let current_admin = ownable::get_owner(e);
-        current_admin.require_auth();
-        let old = ndi_common::admin_transfer::set(e, &new_owner);
-        AdminChanged {
-            old_admin: Some(old),
-            new_admin: new_owner,
         }
         .publish(e);
         extend_instance(e);
@@ -790,8 +788,10 @@ impl Upgradeable for NdiLending {
     /// Owner only, with explicit auth check.
     #[only_owner]
     fn upgrade(e: &Env, new_wasm_hash: BytesN<32>, operator: Address) {
-        let admin = ownable::get_owner(e);
-        admin.require_auth();
+        let admin = ownable::get_owner(e).expect("owner not set");
+        if operator != admin {
+            fail(e, LendingError::Unauthorized);
+        }
         upgradeable::upgrade(e, &new_wasm_hash);
         Upgraded {
             admin,

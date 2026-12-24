@@ -111,7 +111,7 @@ pub struct AdminProposed {
     #[topic]
     pub current_admin: Address,
     #[topic]
-    pub pending_admin: Address,
+    pub proposed_admin: Address,
 }
 
 /// Emitted when the admin changes, either via `accept_admin` or a direct
@@ -215,6 +215,16 @@ pub struct NdiStaking;
 
 fn extend_instance(e: &Env) {
     _extend_instance(e);
+}
+
+fn replace_owner(e: &Env, new_owner: &Address) {
+    e.storage()
+        .instance()
+        .remove(&ownable::OwnableStorageKey::Owner);
+    e.storage()
+        .instance()
+        .remove(&ownable::OwnableStorageKey::PendingOwner);
+    ownable::set_owner(e, new_owner);
 }
 
 fn config(e: &Env) -> Config {
@@ -564,12 +574,12 @@ impl NdiStaking {
     /// Delegates to `ndi_common::admin_transfer::propose` (#377).
     #[only_owner]
     pub fn propose_admin(e: &Env, new_admin: Address) {
-        let current = ownable::get_owner(e);
-        admin_transfer::propose(e, &new_admin);
+        let current = ownable::get_owner(e).expect("owner not set");
+        write_pending_admin(e, &new_admin);
         extend_instance(e);
         AdminProposed {
             current_admin: current,
-            pending_admin: new_admin,
+            proposed_admin: new_admin,
         }
         .publish(e);
     }
@@ -577,10 +587,12 @@ impl NdiStaking {
     /// Second step of a two-step admin transfer. Only the proposed admin may
     /// accept. Delegates to `ndi_common::admin_transfer::set` (#377).
     pub fn accept_admin(e: &Env) {
-        let pending = admin_transfer::read_pending(e)
-            .unwrap_or_else(|| panic_with_error!(e, StakingError::Unauthorized));
+        let pending = read_pending_admin(e)
+            .unwrap_or_else(|| panic_with_error!(e, StakingError::NoPendingAdmin));
         pending.require_auth();
-        let old = admin_transfer::set(e, &pending);
+        let old = ownable::get_owner(e).expect("owner not set");
+        clear_pending_admin(e);
+        replace_owner(e, &pending);
         extend_instance(e);
         AdminChanged {
             old_admin: old,
@@ -593,24 +605,13 @@ impl NdiStaking {
     /// Delegates to `ndi_common::admin_transfer::set` (#377).
     #[only_owner]
     pub fn set_admin(e: &Env, new_admin: Address) {
-        let old = admin_transfer::set(e, &new_admin);
+        let old = ownable::get_owner(e).expect("owner not set");
+        clear_pending_admin(e);
+        replace_owner(e, &new_admin);
         extend_instance(e);
         AdminChanged {
             old_admin: old,
             new_admin,
-        }
-        .publish(e);
-    }
-
-    /// Directly transfers ownership. Current owner only.
-    /// Delegates to `ndi_common::admin_transfer::set` (#377).
-    #[only_owner]
-    pub fn transfer_ownership(e: &Env, new_owner: Address) {
-        let old = admin_transfer::set(e, &new_owner);
-        extend_instance(e);
-        AdminChanged {
-            old_admin: old,
-            new_admin: new_owner,
         }
         .publish(e);
     }
@@ -640,8 +641,11 @@ impl Upgradeable for NdiStaking {
     /// Replaces this contract's WASM with `new_wasm_hash` (already uploaded).
     /// Owner only. Emits `Upgraded`.
     #[only_owner]
-    fn upgrade(e: &Env, new_wasm_hash: BytesN<32>, _operator: Address) {
-        let admin = ownable::get_owner(e);
+    fn upgrade(e: &Env, new_wasm_hash: BytesN<32>, operator: Address) {
+        let admin = ownable::get_owner(e).expect("owner not set");
+        if operator != admin {
+            panic_with_error!(e, StakingError::Unauthorized);
+        }
         upgradeable::upgrade(e, &new_wasm_hash);
         extend_instance(e);
         Upgraded {
@@ -667,7 +671,7 @@ mod version_and_error_tests {
 
     #[test]
     fn error_codes_are_unique_and_in_range() {
-        let codes: [u32; 13] = [
+        let codes: [u32; 14] = [
             StakingError::InvalidConfig as u32,
             StakingError::InvalidAmount as u32,
             StakingError::StakeOutOfRange as u32,
@@ -681,6 +685,7 @@ mod version_and_error_tests {
             StakingError::MathOverflow as u32,
             StakingError::Unauthorized as u32,
             StakingError::InvalidState as u32,
+            StakingError::NoPendingAdmin as u32,
         ];
         for (i, code) in codes.iter().enumerate() {
             assert!(
