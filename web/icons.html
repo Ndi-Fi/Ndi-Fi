@@ -5,8 +5,8 @@
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <meta name="color-scheme" content="dark light" />
     <title>Ndi-Fi · Icon set</title>
-    <!-- Apply a stored theme before first paint (see theme/theme.js). -->
-    <script>(function(){try{var t=localStorage.getItem('ndi-theme');if(t==='dark'||t==='light'){document.documentElement.setAttribute('data-theme',t);document.documentElement.style.colorScheme=t;}}catch(e){}})();</script>
+    <!-- Apply the stored or system theme before first paint (see theme/theme.js). -->
+    <script>(function(){try{var d=document.documentElement,t=null,r;try{t=localStorage.getItem('ndi-theme');}catch(e){}if(t==='dark'||t==='light'){d.setAttribute('data-theme',t);d.style.colorScheme=t;r=t;}else{try{r=matchMedia('(prefers-color-scheme: light)').matches?'light':'dark';}catch(e){r='dark';}}if(d.classList){d.classList.remove(r==='dark'?'light':'dark');d.classList.add(r);}}catch(e){}})();</script>
     <link rel="stylesheet" href="./design-tokens/tokens.css" />
     <style>
       body {

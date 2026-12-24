@@ -108,6 +108,110 @@ export function formatDecimalInput(value, maxDecimals = MAX_DECIMALS_UPPER) {
   return safeMax > 0 ? `${intPart}.${fracPart}` : intPart;
 }
 
+// ── Amount validation (validateAmount) ───────────────────────────────────────
+
+/** Default inline messages used by {@link validateAmount}. */
+const AMOUNT_MESSAGES = Object.freeze({
+  required: 'Amount is required',
+  nonNumeric: 'Enter a valid number',
+  negative: 'Amount cannot be negative',
+  decimals: 'Too many decimal places',
+  overBalance: 'Amount exceeds available balance',
+});
+
+/**
+ * Validate a raw amount string against token decimals and an optional balance.
+ *
+ * Rules:
+ * - Empty input is invalid when `required` is true (default).
+ * - Non-numeric input (letters, multiple dots, stray symbols) is rejected.
+ * - Negative values are rejected.
+ * - More than `maxDecimals` fractional digits is rejected.
+ * - Values greater than `balance` (when provided) are rejected.
+ *
+ * The returned object is frozen and always contains `valid`, `value`
+ * (the sanitised string), `error` (inline message, '' when valid) and
+ * `code` (machine-readable reason, '' when valid).
+ *
+ * @param {string|number} value
+ * @param {object} [options]
+ * @param {number} [options.maxDecimals=18] - Token decimals (0–18).
+ * @param {string|number} [options.balance] - Available balance; omit to skip the check.
+ * @param {boolean} [options.required=true] - Whether an empty value is invalid.
+ * @param {string} [options.messages]       - Overrides for the default messages.
+ * @returns {Readonly<{valid: boolean, value: string, error: string, code: string}>}
+ */
+export function validateAmount(value, options = {}) {
+  const source = options && typeof options === 'object' && !Array.isArray(options) ? options : {};
+  const maxDecimals = clampInt(source.maxDecimals, MAX_DECIMALS_LOWER, MAX_DECIMALS_UPPER, MAX_DECIMALS_UPPER);
+  const required = asBoolean(source.required, true);
+  const messages = { ...AMOUNT_MESSAGES, ...(source.messages && typeof source.messages === 'object' ? source.messages : {}) };
+
+  const raw = typeof value === 'number' ? String(value) : asText(value, '');
+
+  const fail = (code, message) => Object.freeze({ valid: false, value: raw, error: message, code });
+
+  if (raw === '') {
+    return required ? fail('required', messages.required) : Object.freeze({ valid: true, value: '', error: '', code: '' });
+  }
+
+  // Reject anything that is not a plain decimal number (no exponents, no
+  // thousands separators, no trailing/leading junk).
+  if (!/^-?\d*(\.\d*)?$/.test(raw) || raw === '.' || raw === '-') {
+    return fail('nonNumeric', messages.nonNumeric);
+  }
+
+  if (raw.startsWith('-')) {
+    return fail('negative', messages.negative);
+  }
+
+  const dotIndex = raw.indexOf('.');
+  if (dotIndex !== -1) {
+    const frac = raw.slice(dotIndex + 1);
+    if (frac.length > maxDecimals) {
+      return fail('decimals', messages.decimals);
+    }
+  }
+
+  const numeric = Number(raw);
+  if (!Number.isFinite(numeric)) {
+    return fail('nonNumeric', messages.nonNumeric);
+  }
+
+  if (source.balance !== undefined && source.balance !== null && source.balance !== '') {
+    const balance = Number(source.balance);
+    if (Number.isFinite(balance) && numeric > balance) {
+      return fail('overBalance', messages.overBalance);
+    }
+  }
+
+  return Object.freeze({ valid: true, value: raw, error: '', code: '' });
+}
+
+/**
+ * Sanitise a raw amount string for an amount input: strips invalid characters,
+ * removes a leading minus sign, and truncates the fractional part to
+ * `maxDecimals` places.
+ *
+ * @param {string} value
+ * @param {number} [maxDecimals=18]
+ * @returns {string}
+ */
+export function sanitizeAmountInput(value, maxDecimals = MAX_DECIMALS_UPPER) {
+  return formatDecimalInput(String(value ?? '').replace(/-/g, ''), maxDecimals);
+}
+
+/**
+ * Returns `true` when a form may be submitted: every supplied amount is valid.
+ *
+ * @param {Array<Readonly<{valid: boolean}>>} results - Results from {@link validateAmount}.
+ * @returns {boolean}
+ */
+export function canSubmitAmounts(results) {
+  if (!Array.isArray(results) || results.length === 0) return false;
+  return results.every((r) => r && r.valid === true);
+}
+
 // ── Attribute-level config (buildInputConfig) ────────────────────────────────
 //
 // Used by the ndi-input.js web component, which reads raw HTML attribute

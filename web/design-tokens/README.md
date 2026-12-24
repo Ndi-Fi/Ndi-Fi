@@ -47,11 +47,15 @@ export default {
 
 Colour and shadow utilities reference the CSS variables, so `bg-primary`,
 `text-danger`, and `shadow-md` all follow the active theme automatically — no
-`dark:` variant required. `darkMode` is wired to `[data-theme="dark"]` so any
-`dark:` utilities you add align with the manual toggle.
+`dark:` variant required. `darkMode` uses Tailwind's `class` strategy:
+`web/theme/theme.js` keeps `class="dark"` (or `"light"`) on `<html>` in step with
+the resolved theme, including when the user follows the system setting, so any
+`dark:` utilities you add always match the palette on screen.
 
-> Requires Tailwind CSS v3.4.1+ (for the `darkMode: ['selector', ...]` form).
 > The CSS-variable theming works on its own regardless of Tailwind version.
+> Add `<ndi-theme-toggle>` (`web/theme/ndi-theme-toggle.js`) for a persisted
+> system → dark → light switch, and inline `THEME_INIT_SCRIPT` in `<head>` on
+> every page so navigation never flashes the wrong theme.
 
 ## Theming
 
