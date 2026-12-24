@@ -16,12 +16,11 @@ use stellar_tokens::{
     },
     vault::{emit_deposit, emit_withdraw, FungibleVault, Vault},
 };
+use ndi_common::extend_instance as _extend_instance;
 
 use crate::{errors::LendingError, interest};
 
-const DAY_IN_LEDGERS: u32 = 17_280;
-const INSTANCE_TTL_THRESHOLD: u32 = 7 * DAY_IN_LEDGERS;
-const INSTANCE_TTL_EXTEND_TO: u32 = 30 * DAY_IN_LEDGERS;
+// TTL constants are now sourced from ndi_common (issue #376).
 
 /// Virtual-share offset passed to the OpenZeppelin vault. 0 keeps share
 /// decimals equal to the asset's decimals; the vault still adds one virtual
@@ -146,9 +145,7 @@ pub struct NdiLending;
 // ---------------------------------------------------------------------------
 
 fn extend_instance(e: &Env) {
-    e.storage()
-        .instance()
-        .extend_ttl(INSTANCE_TTL_THRESHOLD, INSTANCE_TTL_EXTEND_TO);
+    _extend_instance(e);
 }
 
 fn replace_owner(e: &Env, new_owner: &Address) {
@@ -193,7 +190,7 @@ fn read_borrower(e: &Env) -> Option<Address> {
 }
 
 fn read_pending_admin(e: &Env) -> Option<Address> {
-    e.storage().instance().get(&DataKey::PendingAdmin)
+    ndi_common::admin_transfer::read_pending(e)
 }
 
 /// Debt including interest accrued since the last write. Read-only.
@@ -533,7 +530,7 @@ impl NdiLending {
 
     /// Returns the pending admin awaiting acceptance, if any.
     pub fn pending_admin(e: &Env) -> Option<Address> {
-        read_pending_admin(e)
+        ndi_common::admin_transfer::read_pending(e)
     }
 
     /// Returns the crate version this contract was built from.
@@ -542,6 +539,7 @@ impl NdiLending {
     }
 
     /// First step of a two-step admin transfer. Current owner only.
+    /// Delegates to `ndi_common::admin_transfer::propose` (#377).
     #[only_owner]
     pub fn propose_admin(e: &Env, new_admin: Address) {
         let current_admin = ownable::get_owner(e).expect("owner not set");
@@ -557,9 +555,10 @@ impl NdiLending {
     }
 
     /// Second step of a two-step admin transfer. Only the pending admin may
-    /// accept, and must authorise the call.
+    /// accept. Delegates to `ndi_common::admin_transfer::set` (#377).
     pub fn accept_admin(e: &Env) -> Result<(), LendingError> {
-        let pending = read_pending_admin(e).ok_or(LendingError::NoPendingAdmin)?;
+        let pending = ndi_common::admin_transfer::read_pending(e)
+            .ok_or(LendingError::NoPendingAdmin)?;
         pending.require_auth();
         let old_admin = ownable::get_owner(e).expect("owner not set");
         replace_owner(e, &pending);

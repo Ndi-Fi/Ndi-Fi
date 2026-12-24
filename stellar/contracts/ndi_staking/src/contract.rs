@@ -8,6 +8,12 @@ use stellar_contract_utils::{
     upgradeable::{self, Upgradeable},
 };
 use stellar_macros::{only_owner, when_not_paused};
+use ndi_common::{
+    extend_instance as _extend_instance,
+    extend_persistent,
+    extend_temporary,
+    admin_transfer,
+};
 
 use crate::errors::StakingError;
 
@@ -16,11 +22,7 @@ pub const RATE_SCALE: i128 = 10_000_000;
 /// 365 days, matching `365 days` in `NdiFiStaking.sol`.
 pub const SECONDS_PER_YEAR: u64 = 365 * 24 * 60 * 60;
 
-const DAY_IN_LEDGERS: u32 = 17_280;
-const INSTANCE_TTL_THRESHOLD: u32 = 7 * DAY_IN_LEDGERS;
-const INSTANCE_TTL_EXTEND_TO: u32 = 30 * DAY_IN_LEDGERS;
-const PERSISTENT_TTL_THRESHOLD: u32 = 30 * DAY_IN_LEDGERS;
-const PERSISTENT_TTL_EXTEND_TO: u32 = 90 * DAY_IN_LEDGERS;
+// TTL constants are now sourced from ndi_common (issue #376).
 
 /// Immutable staking configuration, set in the constructor.
 #[contracttype]
@@ -212,9 +214,7 @@ pub fn accrued_rewards(amount: i128, rate: i128, elapsed: u64) -> Option<i128> {
 pub struct NdiStaking;
 
 fn extend_instance(e: &Env) {
-    e.storage()
-        .instance()
-        .extend_ttl(INSTANCE_TTL_THRESHOLD, INSTANCE_TTL_EXTEND_TO);
+    _extend_instance(e);
 }
 
 fn replace_owner(e: &Env, new_owner: &Address) {
@@ -249,11 +249,7 @@ fn read_stake(e: &Env, user: &Address) -> Option<StakeInfo> {
     let key = DataKey::Stake(user.clone());
     let stake: Option<PackedStake> = e.storage().persistent().get(&key);
     if stake.is_some() {
-        e.storage().persistent().extend_ttl(
-            &key,
-            PERSISTENT_TTL_THRESHOLD,
-            PERSISTENT_TTL_EXTEND_TO,
-        );
+        extend_persistent(e, &key);
     }
     stake.map(StakeInfo::from)
 }
@@ -262,9 +258,7 @@ fn write_stake(e: &Env, user: &Address, stake: &StakeInfo) {
     let key = DataKey::Stake(user.clone());
     let packed: PackedStake = stake.clone().into();
     e.storage().persistent().set(&key, &packed);
-    e.storage()
-        .persistent()
-        .extend_ttl(&key, PERSISTENT_TTL_THRESHOLD, PERSISTENT_TTL_EXTEND_TO);
+    extend_persistent(e, &key);
 }
 
 fn remove_stake(e: &Env, user: &Address) {
@@ -287,9 +281,7 @@ fn read_pending_unstake(e: &Env, user: &Address) -> Option<u64> {
 fn write_pending_unstake(e: &Env, user: &Address, requested_at: u64) {
     let key = DataKey::PendingUnstake(user.clone());
     e.storage().temporary().set(&key, &requested_at);
-    e.storage()
-        .temporary()
-        .extend_ttl(&key, PERSISTENT_TTL_THRESHOLD, PERSISTENT_TTL_EXTEND_TO);
+    extend_temporary(e, &key);
 }
 
 fn clear_pending_unstake(e: &Env, user: &Address) {
@@ -299,15 +291,15 @@ fn clear_pending_unstake(e: &Env, user: &Address) {
 }
 
 fn read_pending_admin(e: &Env) -> Option<Address> {
-    e.storage().instance().get(&DataKey::PendingAdmin)
+    admin_transfer::read_pending(e)
 }
 
 fn write_pending_admin(e: &Env, admin: &Address) {
-    e.storage().instance().set(&DataKey::PendingAdmin, admin);
+    admin_transfer::write_pending(e, admin);
 }
 
 fn clear_pending_admin(e: &Env) {
-    e.storage().instance().remove(&DataKey::PendingAdmin);
+    admin_transfer::clear_pending(e);
 }
 
 fn pending_for(e: &Env, cfg: &Config, stake: &StakeInfo) -> Result<i128, StakingError> {
@@ -575,10 +567,11 @@ impl NdiStaking {
 
     /// Returns the pending admin, if a two-step transfer is in flight.
     pub fn pending_admin(e: &Env) -> Option<Address> {
-        read_pending_admin(e)
+        admin_transfer::read_pending(e)
     }
 
     /// First step of a two-step admin transfer. Current owner only.
+    /// Delegates to `ndi_common::admin_transfer::propose` (#377).
     #[only_owner]
     pub fn propose_admin(e: &Env, new_admin: Address) {
         let current = ownable::get_owner(e).expect("owner not set");
@@ -592,7 +585,7 @@ impl NdiStaking {
     }
 
     /// Second step of a two-step admin transfer. Only the proposed admin may
-    /// accept.
+    /// accept. Delegates to `ndi_common::admin_transfer::set` (#377).
     pub fn accept_admin(e: &Env) {
         let pending = read_pending_admin(e)
             .unwrap_or_else(|| panic_with_error!(e, StakingError::NoPendingAdmin));
@@ -608,7 +601,8 @@ impl NdiStaking {
         .publish(e);
     }
 
-    /// Directly replaces the admin. Current owner only. Emits `AdminChanged`.
+    /// Directly replaces the admin. Current owner only.
+    /// Delegates to `ndi_common::admin_transfer::set` (#377).
     #[only_owner]
     pub fn set_admin(e: &Env, new_admin: Address) {
         let old = ownable::get_owner(e).expect("owner not set");

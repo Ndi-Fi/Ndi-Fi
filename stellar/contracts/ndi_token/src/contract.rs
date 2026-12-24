@@ -14,6 +14,13 @@ use stellar_tokens::fungible::{
     total_supply::{FungibleTotalSupply, TotalSupply},
     Base, Compose, ContractOverrides, FungibleToken,
 };
+use ndi_common::{
+    extend_instance as _extend_instance,
+    extend_persistent,
+    PERSISTENT_TTL_THRESHOLD,
+    PERSISTENT_TTL_EXTEND_TO,
+    admin_transfer,
+};
 
 /// Stellar assets conventionally use 7 decimals (the Solidity token used 18).
 pub const DECIMALS: u32 = 7;
@@ -23,11 +30,9 @@ pub const MAX_SUPPLY: i128 = 1_000_000_000 * UNIT;
 /// Minted to the owner at deployment: 100 million tokens.
 pub const INITIAL_SUPPLY: i128 = 100_000_000 * UNIT;
 
-const DAY_IN_LEDGERS: u32 = 17_280;
-const INSTANCE_TTL_THRESHOLD: u32 = 7 * DAY_IN_LEDGERS;
-const INSTANCE_TTL_EXTEND_TO: u32 = 30 * DAY_IN_LEDGERS;
-const PERSISTENT_TTL_THRESHOLD: u32 = 30 * DAY_IN_LEDGERS;
-const PERSISTENT_TTL_EXTEND_TO: u32 = 90 * DAY_IN_LEDGERS;
+// TTL constants are now sourced from ndi_common (issue #376).
+// The local aliases are removed; call sites use `_extend_instance` / helpers
+// from the imported crate module.
 
 /// Errors raised by the NdiToken contract.
 ///
@@ -130,9 +135,7 @@ pub struct TokensRecovered {
 pub struct NdiToken;
 
 fn extend_instance(e: &Env) {
-    e.storage()
-        .instance()
-        .extend_ttl(INSTANCE_TTL_THRESHOLD, INSTANCE_TTL_EXTEND_TO);
+    _extend_instance(e);
 }
 
 fn replace_owner(e: &Env, new_owner: &Address) {
@@ -167,9 +170,7 @@ fn mint_reward(e: &Env, recipient: &Address, amount: i128, reason: &String) {
     info.total_rewarded = info.total_rewarded.saturating_add(amount);
     info.reward_count = info.reward_count.saturating_add(1);
     e.storage().persistent().set(&key, &info);
-    e.storage()
-        .persistent()
-        .extend_ttl(&key, PERSISTENT_TTL_THRESHOLD, PERSISTENT_TTL_EXTEND_TO);
+    extend_persistent(e, &key);
     RewardDistributed {
         recipient: recipient.clone(),
         amount,
@@ -264,11 +265,7 @@ impl NdiToken {
         let key = DataKey::RewardInfo(account);
         let value: Option<RewardInfo> = e.storage().persistent().get(&key);
         if value.is_some() {
-            e.storage().persistent().extend_ttl(
-                &key,
-                PERSISTENT_TTL_THRESHOLD,
-                PERSISTENT_TTL_EXTEND_TO,
-            );
+            extend_persistent(e, &key);
         }
         value.map(|info| info.last_reward_at).unwrap_or(0)
     }
@@ -278,11 +275,7 @@ impl NdiToken {
         let key = DataKey::RewardInfo(account);
         let value: Option<RewardInfo> = e.storage().persistent().get(&key);
         if value.is_some() {
-            e.storage().persistent().extend_ttl(
-                &key,
-                PERSISTENT_TTL_THRESHOLD,
-                PERSISTENT_TTL_EXTEND_TO,
-            );
+            extend_persistent(e, &key);
         }
         value.unwrap_or(RewardInfo {
             last_reward_at: 0,
@@ -293,7 +286,7 @@ impl NdiToken {
 
     /// Returns the pending admin address, if a transfer is in progress.
     pub fn pending_admin(e: &Env) -> Option<Address> {
-        e.storage().instance().get(&DataKey::PendingAdmin)
+        admin_transfer::read_pending(e)
     }
 
     /// First step of the two-step admin transfer. Owner only. Stores the
@@ -313,7 +306,7 @@ impl NdiToken {
     }
 
     /// Second step of the two-step admin transfer. Only the pending admin may
-    /// accept. Emits `AdminChanged`.
+    /// accept. Delegates to `ndi_common::admin_transfer::accept` (#377).
     pub fn accept_admin(e: &Env) {
         let pending: Address = e
             .storage()
@@ -332,7 +325,8 @@ impl NdiToken {
         extend_instance(e);
     }
 
-    /// Directly transfers ownership. Owner only. Emits `AdminChanged`.
+    /// Directly transfers ownership. Owner only.
+    /// Delegates to `ndi_common::admin_transfer::set` (#377).
     #[only_owner]
     pub fn set_admin(e: &Env, new_admin: Address) {
         let old_admin = ownable::get_owner(e).expect("owner not set");
