@@ -251,3 +251,124 @@ contract NdiPointTest is Test {
         assertEq(ndiPoint.allowance(owner, user1), approveAmount - transferAmount);
     }
 }
+
+// ---------------------------------------------------------------------------
+// Invariant suite: totalSupply never exceeds maxSupply (issue #398)
+// ---------------------------------------------------------------------------
+
+/// @notice Handler that drives NdiPoint through mint and distributeRewards calls
+///         with bounded random inputs, mirroring the Stellar supply-invariant test.
+contract NdiPointSupplyCapHandler is Test {
+    NdiPoint public ndiPoint;
+
+    address public minter;
+    address public rewardDistributor;
+
+    address[] public actors;
+    uint256 public constant MAX_ACTORS = 4;
+
+    constructor(NdiPoint _ndiPoint, address _minter, address _rewardDistributor) {
+        ndiPoint = _ndiPoint;
+        minter = _minter;
+        rewardDistributor = _rewardDistributor;
+
+        for (uint256 i = 0; i < MAX_ACTORS; i++) {
+            actors.push(address(uint160(0x2000 + i)));
+        }
+    }
+
+    /// @notice Attempt a bounded mint; silently absorbs cap-exceeded reverts.
+    function mint(uint256 actorSeed, uint256 amount) external {
+        address to = actors[actorSeed % actors.length];
+        // Bound to at most remaining supply so we don't always revert.
+        uint256 remaining = ndiPoint.remainingSupply();
+        if (remaining == 0) return;
+        amount = bound(amount, 1, remaining);
+
+        vm.prank(minter);
+        try ndiPoint.mint(to, amount) {} catch {}
+    }
+
+    /// @notice Attempt a bounded distributeRewards call across two recipients.
+    function distributeRewards(uint256 amount0, uint256 amount1) external {
+        uint256 remaining = ndiPoint.remainingSupply();
+        if (remaining == 0) return;
+
+        // Split remaining supply between two recipients.
+        amount0 = bound(amount0, 1, remaining);
+        amount1 = bound(amount1, 1, remaining - amount0 < 1 ? 1 : remaining - amount0);
+
+        address[] memory recipients = new address[](2);
+        recipients[0] = actors[0];
+        recipients[1] = actors[1];
+
+        uint256[] memory amounts = new uint256[](2);
+        amounts[0] = amount0;
+        amounts[1] = amount1;
+
+        vm.prank(rewardDistributor);
+        try ndiPoint.distributeRewards(recipients, amounts, "invariant-test") {} catch {}
+    }
+
+    /// @notice Burn tokens from an actor to vary supply downward.
+    function burn(uint256 actorSeed, uint256 amount) external {
+        address actor = actors[actorSeed % actors.length];
+        uint256 bal = ndiPoint.balanceOf(actor);
+        if (bal == 0) return;
+        amount = bound(amount, 1, bal);
+
+        vm.prank(actor);
+        try ndiPoint.burn(amount) {} catch {}
+    }
+}
+
+/// @notice Invariant test contract: totalSupply must never exceed maxSupply.
+contract NdiPointSupplyCapInvariantTest is Test {
+    NdiPoint public ndiPoint;
+    NdiPointSupplyCapHandler public handler;
+
+    address public owner;
+    address public minter;
+    address public rewardDistributor;
+
+    function setUp() public {
+        owner = makeAddr("inv-owner");
+        minter = makeAddr("inv-minter");
+        rewardDistributor = makeAddr("inv-rewardDistributor");
+
+        vm.prank(owner);
+        ndiPoint = new NdiPoint(owner);
+
+        vm.startPrank(owner);
+        ndiPoint.grantRole(ndiPoint.MINTER_ROLE(), minter);
+        ndiPoint.grantRole(ndiPoint.REWARD_DISTRIBUTOR_ROLE(), rewardDistributor);
+        vm.stopPrank();
+
+        handler = new NdiPointSupplyCapHandler(ndiPoint, minter, rewardDistributor);
+
+        targetContract(address(handler));
+
+        bytes4[] memory selectors = new bytes4[](3);
+        selectors[0] = NdiPointSupplyCapHandler.mint.selector;
+        selectors[1] = NdiPointSupplyCapHandler.distributeRewards.selector;
+        selectors[2] = NdiPointSupplyCapHandler.burn.selector;
+        targetSelector(FuzzSelector({addr: address(handler), selectors: selectors}));
+    }
+
+    /// @notice Core invariant: totalSupply never exceeds maxSupply.
+    function invariant_totalSupplyNeverExceedsMaxSupply() public view {
+        assertLe(ndiPoint.totalSupply(), ndiPoint.maxSupply(), "totalSupply exceeded maxSupply");
+    }
+
+    /// @notice remainingSupply is consistent with totalSupply and maxSupply.
+    function invariant_remainingSupplyIsConsistent() public view {
+        uint256 supply = ndiPoint.totalSupply();
+        uint256 max = ndiPoint.maxSupply();
+        uint256 remaining = ndiPoint.remainingSupply();
+        if (supply >= max) {
+            assertEq(remaining, 0, "remainingSupply should be 0 at cap");
+        } else {
+            assertEq(remaining, max - supply, "remainingSupply mismatch");
+        }
+    }
+}

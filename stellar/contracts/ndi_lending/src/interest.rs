@@ -140,7 +140,9 @@ mod tests {
     #[test]
     fn utilization_math() {
         assert_eq!(utilization(0, 100), Some(0));
+        assert_eq!(utilization(0, 0), Some(0));
         assert_eq!(utilization(25, 75), Some(RATE_SCALE / 4));
+        assert_eq!(utilization(50, 50), Some(RATE_SCALE / 2));
         assert_eq!(utilization(100, 0), Some(RATE_SCALE));
     }
 }

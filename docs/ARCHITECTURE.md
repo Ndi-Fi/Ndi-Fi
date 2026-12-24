@@ -56,6 +56,45 @@ Authorised lending contract (set by vault owner)
 > **Trust assumption:** today all owner roles are single EOAs.
 > A multisig upgrade is planned — see [`UPGRADEABILITY.md`](UPGRADEABILITY.md).
 
+### 2.1 Stellar `ndi_token` role model
+
+The Soroban `ndi_token` contract replaces the single-owner minting and reward
+distribution model with three distinct roles provided by `stellar-access`
+(`AccessControl`). This limits the blast radius of a compromised admin key:
+a leaked minter key cannot distribute rewards, and a leaked reward key cannot
+mint arbitrary supply.
+
+| Role | Purpose | Functions gated |
+|---|---|---|
+| **Admin** (`DEFAULT_ADMIN_ROLE`) | Role administration and contract configuration | `grant_role`, `revoke_role`, `set_admin`, `recover_tokens` |
+| **Minter** (`MINTER_ROLE`) | Supply issuance up to `MAX_SUPPLY` | `mint` |
+| **Reward** (`REWARD_ROLE`) | Reward distribution to recipients | `distribute_reward`, `distribute_rewards` |
+
+**Granting and revoking roles**
+
+- Only an account holding the admin role may call `grant_role` / `revoke_role`.
+- Roles are granted explicitly per address; there is no implicit inheritance
+  between minter and reward roles.
+- `revoke_role` removes the role immediately; subsequent calls from that address
+  fail with an authorization error.
+- The admin role itself can be transferred via `set_admin`, which is intended to
+  be used once at deployment to hand control to a multisig.
+
+**Trust assumptions**
+
+1. **Admin role** — held by a multisig (or the deployer during bootstrap). It can
+   grant/revoke any role, so compromise is equivalent to full control. It should
+   never be held by an operational hot key.
+2. **Minter role** — held only by contracts or scripts that legitimately issue
+   supply (e.g. a vesting or bridge contract). It cannot distribute rewards.
+3. **Reward role** — held only by the reward distributor (e.g. the staking
+   contract or a reward bot). It cannot mint beyond the reward path and cannot
+   alter roles.
+4. **Separation of duties** — no single operational key should hold both minter
+   and reward roles; tests assert that unauthorized callers (including holders
+   of the *other* role) are rejected.
+=======
+
 ---
 
 ## 3. Data flow diagrams

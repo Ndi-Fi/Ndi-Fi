@@ -228,3 +228,68 @@ test('<ndi-hint> hides while the tour runs and for unknown ids', () => {
   assert.equal(isHidden(q(hint, 'ndi-hint')), true);
   hint.remove();
 });
+
+test('arrow keys move between steps and respect the risk gate', () => {
+  fresh({ walletConnected: true });
+  const tour = mountTour({ autostart: true, 'wallet-connected': true });
+  const key = (k) => panel(tour).dispatchEvent(new FakeEvent('keydown', { key: k }));
+  assert.equal(tour.controller.state.step.id, 'welcome');
+  key('ArrowRight');
+  assert.equal(tour.controller.state.step.id, 'deposit');
+  key('ArrowLeft');
+  assert.equal(tour.controller.state.step.id, 'welcome');
+  key('ArrowLeft');
+  assert.equal(tour.controller.state.step.id, 'welcome', 'no step before the first');
+  key('ArrowRight');
+  key('ArrowRight');
+  assert.equal(tour.controller.state.step.id, 'borrow-risk');
+  key('ArrowRight');
+  assert.equal(tour.controller.state.step.id, 'borrow-risk', 'cannot skip past the risk acknowledgement');
+  assert.equal(panel(tour).getAttribute('aria-keyshortcuts'), 'ArrowLeft ArrowRight Escape');
+  tour.remove();
+});
+
+test('the tour renders in the language given by lang', () => {
+  fresh({ walletConnected: true });
+  const tour = mountTour({ autostart: true, 'wallet-connected': true, lang: 'es-MX' });
+  assert.equal(tour.locale, 'es');
+  assert.equal(panel(tour).getAttribute('lang'), 'es');
+  assert.equal(q(tour, 'ndi-tour__title').textContent, 'Bienvenido a Ndi-Fi');
+  assert.equal(q(tour, 'ndi-tour__progress').textContent, 'Paso 1 de 5');
+  const { skip, next } = buttons(tour);
+  assert.equal(skip.textContent, 'Saltar recorrido');
+  assert.equal(next.textContent, 'Siguiente');
+  assert.equal(q(tour, 'ndi-tour__close').getAttribute('aria-label'), 'Saltar recorrido');
+
+  tour.setAttribute('lang', 'fr');
+  assert.equal(q(tour, 'ndi-tour__title').textContent, 'Bienvenue sur Ndi-Fi');
+  assert.equal(q(tour, 'ndi-tour__progress').textContent, 'Étape 1 sur 5');
+
+  tour.setAttribute('lang', 'de');
+  assert.equal(q(tour, 'ndi-tour__title').textContent, 'Welcome to Ndi-Fi', 'unsupported → English');
+  tour.remove();
+});
+
+test('the risk step points are localized', () => {
+  const controller = fresh({ walletConnected: true });
+  const tour = mountTour({ autostart: true, 'wallet-connected': true, lang: 'fr' });
+  controller.next();
+  controller.next();
+  assert.equal(controller.state.step.id, 'borrow-risk');
+  const points = q(tour, 'ndi-tour__points').children.map((li) => li.textContent);
+  assert.equal(points.length, 4);
+  assert.match(points[0], /facteur de santé/);
+  assert.match(q(tour, 'ndi-tour__ack').textContent, /Je comprends/);
+  tour.remove();
+});
+
+test('<ndi-hint> is localized', () => {
+  fresh({ screen: 'borrow' });
+  const hint = document.createElement('ndi-hint');
+  hint.setAttribute('hint-id', 'borrow-health-factor');
+  hint.setAttribute('lang', 'es');
+  document.body.appendChild(hint);
+  assert.equal(q(hint, 'ndi-hint__title').textContent, 'Mantén un margen de seguridad');
+  assert.equal(q(hint, 'ndi-hint__dismiss').textContent, 'Entendido');
+  hint.remove();
+});

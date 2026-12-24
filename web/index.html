@@ -6,6 +6,9 @@
     <meta name="ndi:version" content="unreleased" />
     <meta name="ndi:network" content="testnet" />
     <title>Ndi-Fi — component preview</title>
+    <meta name="color-scheme" content="dark light" />
+    <!-- Apply the stored or system theme before first paint (see theme/theme.js). -->
+    <script>(function(){try{var d=document.documentElement,t=null,r;try{t=localStorage.getItem('ndi-theme');}catch(e){}if(t==='dark'||t==='light'){d.setAttribute('data-theme',t);d.style.colorScheme=t;r=t;}else{try{r=matchMedia('(prefers-color-scheme: light)').matches?'light':'dark';}catch(e){r='dark';}}if(d.classList){d.classList.remove(r==='dark'?'light':'dark');d.classList.add(r);}}catch(e){}})();</script>
     <!-- Single source of truth for visual tokens; inherited by all components. -->
     <link rel="stylesheet" href="./design-tokens/tokens.css" />
     <style>
@@ -116,6 +119,151 @@
         gap: var(--ndi-space-4);
         grid-template-columns: repeat(auto-fit, minmax(16rem, 1fr));
       }
+      .stat-grid {
+        display: grid;
+        gap: var(--ndi-space-3);
+        grid-template-columns: repeat(auto-fit, minmax(10rem, 1fr));
+      }
+      .stat {
+        display: flex;
+        flex-direction: column;
+        gap: 0.25rem;
+        padding: var(--ndi-space-3);
+        border: 1px solid var(--ndi-color-border);
+        border-radius: var(--ndi-radius-md);
+        background: var(--ndi-color-surface-muted);
+      }
+      .stat span {
+        display: block;
+        color: var(--ndi-color-muted);
+        font-size: var(--ndi-text-xs);
+      }
+      .stat strong {
+        font-size: var(--ndi-text-lg);
+        font-family: var(--ndi-font-mono);
+      }
+      .empty {
+        padding: var(--ndi-space-5);
+        text-align: center;
+        color: var(--ndi-color-muted);
+        border: 1px dashed var(--ndi-color-border);
+        border-radius: var(--ndi-radius-md);
+      }
+      .gauge {
+        height: 0.75rem;
+        border-radius: var(--ndi-radius-sm);
+        background: linear-gradient(
+          90deg,
+          var(--ndi-color-danger),
+          var(--ndi-color-warning),
+          var(--ndi-color-success)
+        );
+        position: relative;
+      }
+      .gauge i {
+        position: absolute;
+        top: -0.25rem;
+        width: 0.25rem;
+        height: 1.25rem;
+        border-radius: var(--ndi-radius-sm);
+        background: var(--ndi-color-foreground);
+        transform: translateX(-50%);
+      }
+      .risk-low {
+        color: var(--ndi-color-success);
+      }
+      .risk-medium {
+        color: var(--ndi-color-warning);
+      }
+      .risk-high {
+        color: var(--ndi-color-danger);
+      }
+      .tx-list {
+        list-style: none;
+        margin: 0;
+        padding: 0;
+        display: flex;
+        flex-direction: column;
+        gap: var(--ndi-space-2);
+        font-family: var(--ndi-font-mono);
+        font-size: var(--ndi-text-xs);
+      }
+      .tx-list li {
+        display: flex;
+        flex-wrap: wrap;
+        gap: var(--ndi-space-2);
+        align-items: center;
+        padding: var(--ndi-space-2);
+        border: 1px solid var(--ndi-color-border);
+        border-radius: var(--ndi-radius-sm);
+      }
+      .tx-list a {
+        color: var(--ndi-color-primary);
+      }
+      .toast-host {
+        position: fixed;
+        right: var(--ndi-space-4);
+        bottom: var(--ndi-space-4);
+        display: flex;
+        flex-direction: column;
+        gap: var(--ndi-space-2);
+        z-index: 50;
+      }
+      .metric dt {
+        color: var(--ndi-color-muted);
+        font-size: var(--ndi-text-xs);
+        text-transform: uppercase;
+        letter-spacing: 0.04em;
+      }
+      .metric dd {
+        margin: 0;
+        font-family: var(--ndi-font-mono);
+        font-size: var(--ndi-text-lg);
+        font-weight: var(--ndi-weight-semibold);
+      }
+      .skeleton {
+        display: inline-block;
+        min-width: 5rem;
+        height: 1.25rem;
+        border-radius: var(--ndi-radius-sm);
+        background: var(--ndi-color-border);
+        animation: ndi-pulse 1.2s ease-in-out infinite;
+      }
+      @keyframes ndi-pulse {
+        0%,
+        100% {
+          opacity: 1;
+        }
+        50% {
+          opacity: 0.4;
+        }
+      }
+      .alert {
+        display: flex;
+        align-items: flex-start;
+        gap: var(--ndi-space-2);
+        padding: var(--ndi-space-3);
+        border-radius: var(--ndi-radius-md);
+        border: 1px solid var(--ndi-color-warning);
+        background: color-mix(in srgb, var(--ndi-color-warning) 12%, transparent);
+        color: var(--ndi-color-foreground);
+        font-size: var(--ndi-text-sm);
+      }
+      .alert[data-severity='danger'] {
+        border-color: var(--ndi-color-danger);
+        background: color-mix(in srgb, var(--ndi-color-danger) 12%, transparent);
+      }
+      .alert[hidden] {
+        display: none;
+      }
+      .countdown {
+        font-family: var(--ndi-font-mono);
+        font-variant-numeric: tabular-nums;
+      }
+      .muted {
+        color: var(--ndi-color-muted);
+        font-size: var(--ndi-text-sm);
+      }
       @media (prefers-color-scheme: dark) {
         /* tokens.css already handles colours; this keeps the page tidy. */
       }
@@ -125,12 +273,8 @@
     <header>
       <strong>Ndi-Fi</strong> · design system preview
       <div class="toolbar" style="margin-top: 1rem">
-        <label for="theme">Theme</label>
-        <select id="theme" aria-label="Color theme">
-          <option value="auto">Auto</option>
-          <option value="light">Light</option>
-          <option value="dark">Dark</option>
-        </select>
+        <!-- Persisted theme toggle (issue #106); see theme/ndi-theme-toggle.js -->
+        <ndi-theme-toggle id="theme"></ndi-theme-toggle>
       </div>
     </header>
 
@@ -231,6 +375,113 @@
         </ndi-notice-banner>
       </section>
 
+      <section class="card" id="network-guard">
+        <h2>Network guard</h2>
+        <p>Switch chains below to simulate a wallet network change. Writes are blocked while on the wrong network.</p>
+        <ndi-notice-banner id="network-banner">
+          <script type="application/json" data-notice-config>
+            {
+              "notices": [
+                {
+                  "id": "wrong-network",
+                  "severity": "critical",
+                  "title": "Wrong network",
+                  "body": "Your wallet is connected to an unsupported chain. Switch to continue.",
+                  "href": "#",
+                  "hrefLabel": "Switch network"
+                }
+              ]
+            }
+          </script>
+        </ndi-notice-banner>
+        <div class="row" style="margin-top: var(--ndi-space-3)">
+          <span class="label">Chain</span>
+          <select id="chain-select" aria-label="Simulated chain">
+            <option value="1">Ethereum (1)</option>
+            <option value="137">Polygon (137)</option>
+            <option value="stellar">Stellar</option>
+          </select>
+          <span class="label">Account</span>
+          <select id="account-select" aria-label="Simulated account">
+            <option value="0x1111111111111111111111111111111111111111">0x1111…1111</option>
+            <option value="0x2222222222222222222222222222222222222222">0x2222…2222</option>
+          </select>
+        </div>
+      </section>
+
+      <section class="card" id="portfolio-section">
+        <h2>Portfolio</h2>
+        <p>Aggregated positions across both chains, valued in USD. Refreshes on a poll interval and after each transaction.</p>
+        <div id="portfolio-root"></div>
+      </section>
+
+      <section class="card" id="health-section">
+        <h2>Loan health</h2>
+        <p>Health factor, liquidation price and risk gauge, updated reactively on price changes.</p>
+        <div id="health-root"></div>
+        <div class="row" style="margin-top: var(--ndi-space-3)">
+          <span class="label">ETH price</span>
+          <input id="price-input" type="range" min="500" max="5000" step="50" value="2000" aria-label="Simulated ETH price" />
+          <strong id="price-value">$2,000</strong>
+        </div>
+      </section>
+
+      <section class="card" id="tx-section">
+        <h2>Transaction status</h2>
+        <p>Every action is tracked by hash with explorer links and retry/replace for stuck transactions.</p>
+        <ul class="tx-list" id="tx-list"></ul>
+        <div class="row" style="margin-top: var(--ndi-space-3)">
+          <ndi-button variant="primary" id="btn-send-tx">Send sample tx</ndi-button>
+          <ndi-button variant="secondary" id="btn-stuck-tx">Send stuck tx</ndi-button>
+        </div>
+      </section>
+
+      <section class="card" id="lending-section">
+        <h2>Lending vault</h2>
+        <p>
+          Live vault metrics refresh automatically. Withdrawals may be limited when utilisation is
+          high.
+        </p>
+        <div class="alert" id="vault-warning" role="status" hidden></div>
+        <div class="alert" id="vault-error" role="alert" hidden>
+          <span id="vault-error-text">Could not load vault metrics.</span>
+          <ndi-button variant="secondary" size="sm" id="vault-retry">Retry</ndi-button>
+        </div>
+        <dl class="metrics" id="vault-metrics" aria-busy="true">
+          <div class="metric">
+            <dt>Utilisation</dt>
+            <dd id="metric-utilisation"><span class="skeleton"></span></dd>
+          </div>
+          <div class="metric">
+            <dt>Available liquidity</dt>
+            <dd id="metric-liquidity"><span class="skeleton"></span></dd>
+          </div>
+          <div class="metric">
+            <dt>Deposit cap</dt>
+            <dd id="metric-cap"><span class="skeleton"></span></dd>
+          </div>
+        </dl>
+        <p class="muted" id="vault-updated" aria-live="polite"></p>
+      </section>
+
+      <section class="card" id="staking-section">
+        <h2>Staking</h2>
+        <p>Request an unstake, then wait for the cooldown to elapse before withdrawing your stake.</p>
+        <div class="stack">
+          <div class="row">
+            <span class="label">Staked</span>
+            <strong id="stake-amount">0.000000</strong>
+          </div>
+          <div class="row">
+            <span class="label">Cooldown</span>
+            <span class="countdown" id="unstake-countdown" aria-live="polite">—</span>
+          </div>
+          <div class="row">
+            <ndi-button variant="primary" id="btn-request-unstake">Request unstake</ndi-button>
+            <ndi-button variant="secondary" id="btn-withdraw-stake" disabled>Withdraw stake</ndi-button>
+        </div>
+      </section>
+
       <section class="card">
         <h2>Optimistic UI</h2>
         <p>
@@ -258,24 +509,26 @@
       </section>
     </main>
 
+    <div class="toast-host" id="toast-host" aria-live="polite"></div>
+
     <ndi-footer base-url="../"></ndi-footer>
 
+    <script type="module" src="./theme/ndi-theme-toggle.js"></script>
     <script type="module" src="./components/footer/ndi-footer.js"></script>
     <script type="module" src="./components/button/ndi-button.js"></script>
     <script type="module" src="./components/notice-banner/ndi-notice-banner.js"></script>
+    <script type="module" src="./components/toast/ndi-toast.js"></script>
+    <script type="module" src="./components/portfolio/portfolio-view.js"></script>
+    <script type="module" src="./components/tx/tx-store.js"></script>
+    <script type="module" src="./components/health/health-factor.js"></script>
+    <script type="module" src="./components/network/network-guard.js"></script>
     <script type="module">
       import { OptimisticStore } from './components/optimistic/optimistic-store.js';
-
-      // ---- Theme toggle -------------------------------------------------
-      const select = document.getElementById('theme');
-      select.value = 'auto';
-      select.addEventListener('change', () => {
-        const value = select.value;
-        document.documentElement.removeAttribute('data-theme');
-        if (value === 'light' || value === 'dark') {
-          document.documentElement.setAttribute('data-theme', value);
-        }
-      });
+      import { PortfolioStore } from './components/portfolio/portfolio-store.js';
+      import { TxStore } from './components/tx/tx-store.js';
+      import { HealthFactor } from './components/health/health-factor.js';
+      import { NetworkGuard } from './components/network/network-guard.js';
+      import { showToast } from './components/toast/ndi-toast.js';
 
       // ---- Optimistic demo ---------------------------------------------
       const daiEl = document.getElementById('dai-balance');
@@ -351,6 +604,296 @@
         store.fail(last);
         log(`fail ${last} → rolled back to ${fmt(store.getOptimisticState().balances.get('DAI'))}`);
       });
+
+      // ---- Portfolio dashboard -----------------------------------------
+      const portfolioRoot = document.getElementById('portfolio-root');
+      const portfolio = new PortfolioStore({
+        priceSource: async () => ({ NDI: 1.25, DAI: 1, ETH: 2000 }),
+        pollIntervalMs: 15_000,
+      });
+
+      const renderPortfolio = (state) => {
+        const totals = state.totals;
+        const hasPositions =
+          state.positions.vaultShares > 0n ||
+          state.positions.loans > 0n ||
+          state.positions.stakes > 0n ||
+          state.positions.ndi > 0n;
+        if (!hasPositions) {
+          portfolioRoot.innerHTML = '<div class="empty">No positions yet. Make a deposit to get started.</div>';
+          return;
+        }
+        portfolioRoot.innerHTML = `
+          <div class="stat-grid">
+            <div class="stat"><span>Vault shares</span><strong>${state.positions.vaultShares}</strong></div>
+            <div class="stat"><span>Loans</span><strong>${state.positions.loans}</strong></div>
+            <div class="stat"><span>Stakes</span><strong>${state.positions.stakes}</strong></div>
+            <div class="stat"><span>NDI balance</span><strong>${state.positions.ndi}</strong></div>
+            <div class="stat"><span>Total (USD)</span><strong>$${totals.usd.toFixed(2)}</strong></div>
+          </div>
+        `;
+      };
+      portfolio.subscribe(renderPortfolio);
+      renderPortfolio(portfolio.getState());
+      portfolio.startPolling();
+
+      // ---- Transaction status tracking ---------------------------------
+      const txList = document.getElementById('tx-list');
+      const txStore = new TxStore({
+        chainId: 1,
+        onUpdate: (txs) => {
+          txList.innerHTML = txs
+            .map(
+              (tx) => `
+              <li>
+                <span>${tx.label ?? 'tx'}</span>
+                <code>${tx.hash.slice(0, 10)}…</code>
+                <span>${tx.status}</span>
+                ${tx.explorerUrl ? `<a href="${tx.explorerUrl}" target="_blank" rel="noopener">Explorer</a>` : ''}
+                ${tx.status === 'pending' ? `<button data-retry="${tx.hash}">Retry</button>` : ''}
+              </li>`
+            )
+            .join('');
+        },
+      });
+      txList.addEventListener('click', (e) => {
+        const hash = e.target?.dataset?.retry;
+        if (hash) txStore.retry(hash);
+      });
+
+      const sendSampleTx = async (stuck = false) => {
+        const hash = `0x${Math.random().toString(16).slice(2).padEnd(64, '0')}`;
+        txStore.submit(hash, { label: stuck ? 'stuck tx' : 'sample tx' });
+        showToast({ title: 'Transaction submitted', message: hash.slice(0, 10), variant: 'info' });
+        if (stuck) return;
+        setTimeout(() => {
+          txStore.confirm(hash);
+          showToast({ title: 'Transaction confirmed', message: hash.slice(0, 10), variant: 'success' });
+          portfolio.refresh();
+        }, 1200);
+      };
+      document.getElementById('btn-send-tx').addEventListener('click', () => sendSampleTx(false));
+      document.getElementById('btn-stuck-tx').addEventListener('click', () => sendSampleTx(true));
+
+      // ---- Health factor ------------------------------------------------
+      const healthRoot = document.getElementById('health-root');
+      const priceInput = document.getElementById('price-input');
+      const priceValue = document.getElementById('price-value');
+      const health = new HealthFactor({
+        collateral: 10n * 10n ** 18n,
+        debt: 12_000n * 10n ** 18n,
+        liquidationThreshold: 0.825,
+        price: 2000,
+      });
+
+      const renderHealth = (h) => {
+        if (!h) {
+          healthRoot.innerHTML = '<div class="empty">No active loan.</div>';
+          return;
+        }
+        const pct = Math.min(100, Math.max(0, (h.healthFactor / 3) * 100));
+        const riskClass = h.risk === 'high' ? 'risk-high' : h.risk === 'medium' ? 'risk-medium' : 'risk-low';
+        healthRoot.innerHTML = `
+          <div class="stat-grid">
+            <div class="stat"><span>Health factor</span><strong class="${riskClass}">${h.healthFactor.toFixed(2)}</strong></div>
+            <div class="stat"><span>Liquidation price</span><strong>$${h.liquidationPrice.toFixed(2)}</strong></div>
+          </div>
+          <div class="gauge" style="margin-top: var(--ndi-space-3)" aria-hidden="true"><i style="left:${pct}%"></i></div>
+          ${h.warning ? `<p class="${riskClass}" style="margin-top: var(--ndi-space-2)">${h.warning}</p>` : ''}
+        `;
+      };
+      health.subscribe(renderHealth);
+      renderHealth(health.getState());
+      priceInput.addEventListener('input', () => {
+        const price = Number(priceInput.value);
+        priceValue.textContent = `$${price.toLocaleString()}`;
+        health.setPrice(price);
+      });
+
+      // ---- Network guard -------------------------------------------------
+      const chainSelect = document.getElementById('chain-select');
+      const accountSelect = document.getElementById('account-select');
+      const networkBanner = document.getElementById('network-banner');
+      const guard = new NetworkGuard({
+        expectedChainId: 1,
+        onWrongNetwork: (wrong) => {
+          networkBanner.setAttribute('data-wrong-network', wrong ? 'true' : 'false');
+          document.querySelectorAll('#portfolio-section ndi-button, #tx-section ndi-button').forEach((b) => {
+            if (wrong) b.setAttribute('disabled', '');
+            else b.removeAttribute('disabled');
+          });
+        },
+        onAccountChange: () => {
+          portfolio.refresh();
+          health.refresh?.();
+        },
+        onChainChange: () => {
+          portfolio.refresh();
+        },
+      });
+      guard.init();
+      chainSelect.addEventListener('change', () => guard.setChain(chainSelect.value));
+      accountSelect.addEventListener('change', () => guard.setAccount(accountSelect.value));
+
+      // ---- Lending vault metrics ---------------------------------------
+      const VAULT_REFRESH_MS = 15_000;
+      const UTILISATION_WARN_THRESHOLD = 0.9;
+
+      const utilisationEl = document.getElementById('metric-utilisation');
+      const liquidityEl = document.getElementById('metric-liquidity');
+      const capEl = document.getElementById('metric-cap');
+      const metricsEl = document.getElementById('vault-metrics');
+      const warningEl = document.getElementById('vault-warning');
+      const errorEl = document.getElementById('vault-error');
+      const errorTextEl = document.getElementById('vault-error-text');
+      const updatedEl = document.getElementById('vault-updated');
+      const retryBtn = document.getElementById('vault-retry');
+
+      const skeleton = () => '<span class="skeleton"></span>';
+      const setLoading = () => {
+        metricsEl.setAttribute('aria-busy', 'true');
+        utilisationEl.innerHTML = skeleton();
+        liquidityEl.innerHTML = skeleton();
+        capEl.innerHTML = skeleton();
+      };
+      const fmtAmount = (value) =>
+        typeof value === 'number' && Number.isFinite(value)
+          ? value.toLocaleString(undefined, { maximumFractionDigits: 2 })
+          : '—';
+      const fmtPercent = (ratio) =>
+        typeof ratio === 'number' && Number.isFinite(ratio)
+          ? `${(ratio * 100).toFixed(1)}%`
+          : '—';
+
+      // Placeholder data source. Replace with the contract client in the real app.
+      const fetchVaultMetrics = async () => {
+        await new Promise((r) => setTimeout(r, 250));
+        return {
+          utilisation: 0.72,
+          availableLiquidity: 1_250_000,
+          depositCap: 2_000_000,
+        };
+      };
+
+      let vaultRefreshTimer = null;
+      let vaultInFlight = false;
+
+      const renderVaultMetrics = ({ utilisation, availableLiquidity, depositCap }) => {
+        metricsEl.setAttribute('aria-busy', 'false');
+        utilisationEl.textContent = fmtPercent(utilisation);
+        liquidityEl.textContent = fmtAmount(availableLiquidity);
+        capEl.textContent = fmtAmount(depositCap);
+
+        if (typeof utilisation === 'number' && utilisation > UTILISATION_WARN_THRESHOLD) {
+          warningEl.hidden = false;
+          warningEl.dataset.severity = utilisation >= 0.98 ? 'danger' : 'warning';
+          warningEl.textContent =
+            `High utilisation (${fmtPercent(utilisation)}): withdrawals may be limited or delayed.`;
+        } else {
+          warningEl.hidden = true;
+          warningEl.textContent = '';
+          delete warningEl.dataset.severity;
+        }
+
+        updatedEl.textContent = `Updated ${new Date().toLocaleTimeString()}`;
+      };
+
+      const loadVaultMetrics = async ({ showLoading = false } = {}) => {
+        if (vaultInFlight) return;
+        vaultInFlight = true;
+        if (showLoading) setLoading();
+        errorEl.hidden = true;
+        try {
+          const data = await fetchVaultMetrics();
+          renderVaultMetrics(data);
+        } catch (err) {
+          metricsEl.setAttribute('aria-busy', 'false');
+          utilisationEl.textContent = '—';
+          liquidityEl.textContent = '—';
+          capEl.textContent = '—';
+          errorTextEl.textContent = err?.message || 'Could not load vault metrics.';
+          errorEl.hidden = false;
+        } finally {
+          vaultInFlight = false;
+        }
+      };
+
+      retryBtn.addEventListener('click', () => loadVaultMetrics({ showLoading: true }));
+
+      loadVaultMetrics({ showLoading: true });
+      vaultRefreshTimer = setInterval(() => {
+        if (document.visibilityState === 'visible') loadVaultMetrics();
+      }, VAULT_REFRESH_MS);
+      window.addEventListener('pagehide', () => clearInterval(vaultRefreshTimer));
+
+      // ---- Unstake cooldown countdown ----------------------------------
+      // Remaining time is derived from stake.unstake_requested_at + config.cooldown
+      // measured against ledger time (not the local wall clock), so client clock
+      // skew cannot make the button enable early or late.
+      const stakeAmountEl = document.getElementById('stake-amount');
+      const countdownEl = document.getElementById('unstake-countdown');
+      const requestUnstakeBtn = document.getElementById('btn-request-unstake');
+      const withdrawStakeBtn = document.getElementById('btn-withdraw-stake');
+
+      const config = { cooldown: 3 * 24 * 60 * 60 }; // seconds
+      const stake = { amount: 500, unstake_requested_at: null };
+
+      // Ledger time source. Replace with the latest ledger close time from the RPC.
+      const getLedgerTime = () => Math.floor(Date.now() / 1000);
+
+      const formatDuration = (seconds) => {
+        const s = Math.max(0, Math.ceil(seconds));
+        const days = Math.floor(s / 86400);
+        const hours = Math.floor((s % 86400) / 3600);
+        const minutes = Math.floor((s % 3600) / 60);
+        const secs = s % 60;
+        const pad = (n) => String(n).padStart(2, '0');
+        return days > 0
+          ? `${days}d ${pad(hours)}h ${pad(minutes)}m ${pad(secs)}s`
+          : `${pad(hours)}h ${pad(minutes)}m ${pad(secs)}s`;
+      };
+
+      // Pure helper: seconds remaining until unstake is available (0 when ready).
+      const unstakeRemainingSeconds = (stakeState, cfg, ledgerTime) => {
+        if (!stakeState || stakeState.unstake_requested_at == null) return null;
+        const readyAt = Number(stakeState.unstake_requested_at) + Number(cfg.cooldown);
+        return Math.max(0, readyAt - Number(ledgerTime));
+      };
+
+      const renderStake = () => {
+        stakeAmountEl.textContent = fmtAmount(stake.amount);
+        const remaining = unstakeRemainingSeconds(stake, config, getLedgerTime());
+        if (remaining === null) {
+          countdownEl.textContent = '—';
+          withdrawStakeBtn.disabled = true;
+          requestUnstakeBtn.disabled = false;
+          return;
+        }
+        if (remaining > 0) {
+          countdownEl.textContent = `Available in ${formatDuration(remaining)}`;
+          withdrawStakeBtn.disabled = true;
+          requestUnstakeBtn.disabled = true;
+        } else {
+          countdownEl.textContent = 'Unstake available';
+          withdrawStakeBtn.disabled = false;
+          requestUnstakeBtn.disabled = true;
+        }
+      };
+
+      requestUnstakeBtn.addEventListener('click', () => {
+        stake.unstake_requested_at = getLedgerTime();
+        renderStake();
+      });
+
+      withdrawStakeBtn.addEventListener('click', () => {
+        stake.amount = 0;
+        stake.unstake_requested_at = null;
+        renderStake();
+      });
+
+      renderStake();
+      const countdownTimer = setInterval(renderStake, 1000);
+      window.addEventListener('pagehide', () => clearInterval(countdownTimer));
     </script>
   </body>
 </html>

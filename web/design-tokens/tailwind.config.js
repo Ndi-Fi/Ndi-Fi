@@ -6,8 +6,11 @@
  * switch defined in `tokens.css` — no `dark:` variant needed for them. Static
  * tokens (spacing, radius, typography) use their literal values.
  *
- * Requires Tailwind CSS v3.4.1+ (for the `darkMode: ['selector', ...]` form).
- * The CSS-variable theming works independently of the `dark:` variant.
+ * Dark mode uses Tailwind's `class` strategy: `dark:` variants apply under
+ * `<html class="dark">`. `web/theme/theme.js` (and its inline init script)
+ * keeps that class in step with the resolved theme — the stored choice, or
+ * `prefers-color-scheme` when the user picked "system". The CSS-variable
+ * theming works independently of the `dark:` variant.
  *
  * Usage in a Tailwind project (tailwind.config.js at your project root):
  *   import ndiConfig from './web/design-tokens/tailwind.config.js';
@@ -42,9 +45,10 @@ function themeShadows() {
 }
 
 const config = {
-  // Match the manual theme attribute used by tokens.css. With CSS-variable
-  // colours this is optional, but keeps `dark:` variants consistent.
-  darkMode: ['selector', '[data-theme="dark"]'],
+  // Class strategy: `.dark` on <html> is set by theme/theme.js for both an
+  // explicit dark choice and a dark system theme, so `dark:` variants always
+  // match the palette tokens.css is showing.
+  darkMode: 'class',
   theme: {
     extend: {
       colors: themeColors(),
