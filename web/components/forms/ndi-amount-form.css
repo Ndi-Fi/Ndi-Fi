@@ -1,0 +1,97 @@
+/* Styles for <ndi-deposit-form> and <ndi-borrow-form> (light DOM). */
+
+.ndi-amount-form {
+  display: grid;
+  gap: var(--ndi-space-2, 0.5rem);
+  max-width: 28rem;
+  font-family: var(--ndi-font-sans, system-ui, sans-serif);
+  color: var(--ndi-color-foreground, #111);
+}
+
+.ndi-amount-form__label {
+  font-weight: 600;
+}
+
+.ndi-amount-form__row {
+  display: flex;
+  align-items: center;
+  gap: var(--ndi-space-2, 0.5rem);
+  padding: 0 var(--ndi-space-2, 0.5rem);
+  border: 1px solid var(--ndi-color-border, #ccc);
+  border-radius: var(--ndi-radius-md, 8px);
+  background: var(--ndi-color-surface, #fff);
+}
+
+.ndi-amount-form__row:focus-within {
+  outline: 3px solid var(--ndi-color-focus-ring, #3457d5);
+  outline-offset: 2px;
+}
+
+.ndi-amount-form__input {
+  flex: 1;
+  min-width: 0;
+  min-height: 2.75rem;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  font-size: 1.125rem;
+  outline: none;
+}
+
+.ndi-amount-form__input[aria-invalid='true'] {
+  color: var(--ndi-color-danger, #c62828);
+}
+
+.ndi-amount-form__suffix {
+  color: var(--ndi-color-muted, #666);
+}
+
+.ndi-amount-form__max,
+.ndi-amount-form__submit {
+  border-radius: var(--ndi-radius-md, 8px);
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.ndi-amount-form__max {
+  padding: 0.25rem 0.5rem;
+  border: 1px solid var(--ndi-color-border, #ccc);
+  background: transparent;
+  color: var(--ndi-color-primary, #3457d5);
+}
+
+.ndi-amount-form__submit {
+  min-height: 2.75rem;
+  border: 0;
+  background: var(--ndi-color-primary, #3457d5);
+  color: var(--ndi-color-primary-contrast, #fff);
+}
+
+.ndi-amount-form__submit:disabled,
+.ndi-amount-form__max:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+
+.ndi-amount-form__hint,
+.ndi-amount-form__preview,
+.ndi-amount-form__status,
+.ndi-amount-form__error {
+  margin: 0;
+  font-size: 0.875rem;
+}
+
+.ndi-amount-form__hint {
+  color: var(--ndi-color-muted, #666);
+}
+
+[data-risky] .ndi-amount-form__preview,
+.ndi-amount-form__error {
+  color: var(--ndi-color-danger, #c62828);
+}
+
+.ndi-amount-form__status {
+  color: var(--ndi-color-success, #2e7d32);
+}

@@ -4,8 +4,17 @@
   "private": true,
   "type": "module",
   "description": "Shared, framework-agnostic UI pieces for Ndi-Fi",
+  "engines": {
+    "node": ">=22.12"
+  },
   "scripts": {
     "test": "node --test",
+    "test:components": "vitest run",
+    "test:coverage": "vitest run --coverage",
+    "test:watch": "vitest",
+    "storybook": "storybook dev -p 6006",
+    "build-storybook": "storybook build --output-dir storybook-static",
+    "chromatic": "chromatic --storybook-build-dir storybook-static --exit-zero-on-changes",
     "test:hooks": "node --test test/hooks/*.test.ts",
     "test:anvil": "node scripts/run-anvil-tests.js",
     "validate:env": "node scripts/validate-env.js",
@@ -23,11 +32,22 @@
     "wagmi": "^2.14.0"
   },
   "devDependencies": {
+    "@storybook/addon-a11y": "^11.0.7",
+    "@storybook/web-components-vite": "^11.0.7",
+    "@testing-library/dom": "^10.4.2",
+    "@testing-library/jest-dom": "^8.0.0",
     "@testing-library/react": "^16.0.0",
+    "@testing-library/user-event": "^14.6.15",
+    "@vitest/coverage-v8": "^5.1.2",
     "@wagmi/cli": "^2.1.0",
     "anvil": "^0.0.0",
-    "jsdom": "^24.1.0",
+    "chromatic": "^19.0.1",
+    "jsdom": "^31.3.0",
+    "lit": "^3.3.3",
+    "storybook": "^11.0.7",
     "tsx": "^4.19.0",
-    "typescript": "^5.6.0"
+    "typescript": "^5.6.0",
+    "vite": "^8.4.4",
+    "vitest": "^5.1.2"
   }
 }

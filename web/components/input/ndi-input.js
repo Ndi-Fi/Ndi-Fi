@@ -443,5 +443,4 @@ if (!customElements.get('ndi-input')) {
   customElements.define('ndi-input', NdiInput);
 }
 
-export { NdiInput };
 export default NdiInput;
