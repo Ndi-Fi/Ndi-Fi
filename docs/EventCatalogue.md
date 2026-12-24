@@ -20,6 +20,7 @@ This document lists every event emitted by the Ndi-Fi contracts on both the Soli
 **Notes**
 - `deposited`, `redeemed`, and `minted` are emitted _in addition to_ the standard ERC-4626 / ERC-20 events inherited from OpenZeppelin (`Transfer`, `Deposit`, `Withdraw`).
 - ERC-20 `Transfer` events are emitted on every share mint, burn, and transfer.
+- `deposited` and `redeemed` expose their user fields as indexed topics, so indexers and front-ends can filter vault activity by `caller` (and by `receiver` for redemptions).
 
 ---
 

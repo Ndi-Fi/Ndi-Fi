@@ -74,7 +74,6 @@ cargo build --locked --release --target wasm32v1-none --workspace
 `sha256sum -c` prints `OK` for each artifact and exits non-zero if any byte differs. CI runs exactly this check on every pull request that touches `stellar/`; a mismatch means either the lockfile/toolchain drifted or the recorded digest is stale and must be updated deliberately in the same change.
 
 When publishing a deployment, commit the updated `stellar/deployments/wasm-digests.txt` together with the deployment JSON so the deployed bytecode can be traced back to a reproducible build.
-=======
 
 ---
 
@@ -85,7 +84,8 @@ stellar/
 ├── Cargo.toml                  # workspace
 ├── rust-toolchain.toml         # pinned toolchain
 ├── scripts/
-│   └── deploy_testnet.sh       # one-command testnet deploy
+│   ├── deploy_testnet.sh       # one-command testnet deploy
+│   └── setup_multisig.sh       # create a multisig owner account + thresholds
 ├── deployments/
 │   ├── testnet.json            # written by deploy_testnet.sh
 │   └── wasm-digests.txt        # sha256 digests of the release .wasm artifacts
@@ -285,7 +285,7 @@ Do not run the deploy script against mainnet without completing every item on th
 - [ ] All three contracts are tested with `cargo test` in the workspace.
 - [ ] An external security audit has been completed or is in progress; findings are addressed.
 - [ ] The deployer identity is backed by a hardware wallet (Ledger or similar). Never use a hot key for mainnet.
-- [ ] The initial owner address is a multi-signature account. The deployer should transfer ownership immediately after deployment (see [Admin transfer](#admin-transfer)).
+- [ ] The initial owner address is a multi-signature account created with `stellar/scripts/setup_multisig.sh` (see [Multisig ownership](#multisig-ownership)). The deployer should hand ownership over immediately after deployment via `propose_admin` / `accept_admin` (see [Admin transfer](#admin-transfer)).
 - [ ] `DEPOSIT_CAP`, `INTEREST_RATE`, `REWARD_RATE`, `COOLDOWN_SECONDS` have been reviewed by the team and reflect the intended launch parameters (see [Initial parameter tables](#initial-parameter-tables)).
 - [ ] `LENDING_ASSET_ID` and `LP_TOKEN_ID` are confirmed mainnet contract addresses.
 - [ ] The reward pool top-up amount is calculated and held ready.
@@ -392,7 +392,7 @@ COOLDOWN_SECONDS=<MAINNET_COOLDOWN> \
 - [ ] Record all contract IDs from the output JSON.
 - [ ] Confirm the built WASM matches `stellar/deployments/wasm-digests.txt` (`sha256sum -c`) and commit the digest file with the deployment JSON.
 - [ ] Confirm the on-chain WASM hash of each deployed contract matches the digest recorded for the release.
-- [ ] Transfer ownership on all three contracts to the multisig (see [Admin transfer](#admin-transfer)) and verify `owner` on each.
+- [ ] Hand ownership of all three contracts to the multisig account using the two-step `propose_admin` / `accept_admin` flow (see [Admin transfer](#admin-transfer)).
 - [ ] Fund the reward pool.
 - [ ] Verify at least one deposit, borrow, and stake via the app before announcing.
 - [ ] Publish the deployment JSON (without private keys) to the repository.
@@ -446,45 +446,174 @@ Before upgrading, verify that the new WASM is compatible with the existing on-ch
 
 ---
 
-## Admin transfer
+## Multisig ownership
 
-After deployment, ownership sits with the deployer identity. Transfer it to a multi-signature account before any mainnet traffic.
+All three contracts (`ndi_token`, `ndi_lending`, `ndi_staking`) are owned by a Stellar multi-signature account. Ownership is never held by a single hot key: the deployer identity is only a temporary custodian and hands ownership to the multisig immediately after deployment.
+
+### Creating the multisig account
+
+`stellar/scripts/setup_multisig.sh` creates (or reuses) a multisig owner account and configures its signing thresholds. It is safe to re-run; existing signers and thresholds are updated in place.
 
 ```bash
-# Transfer ownership on NdiToken
+# From the repo root
+./stellar/scripts/setup_multisig.sh
+```
+
+The script:
+
+1. Creates (or reuses) a Stellar CLI identity named `ndi-multisig` that acts as the multisig account itself.
+2. Funds it via Friendbot on testnet (skipped on mainnet; fund it manually instead).
+3. Adds each signer public key as a signer on the account with weight `1`.
+4. Sets the account thresholds: `low = 2`, `medium = 2`, `high = 2`.
+5. Sets the master key weight to `0` so the account can only be operated through the signer set.
+6. Prints the resulting account thresholds and signer list.
+
+Signers are supplied as a space-separated list of public keys (or Stellar CLI identity names) via `MULTISIG_SIGNERS`:
+
+```bash
+MULTISIG_SIGNERS="GAAA... GBBB... GCCC..." \
+./stellar/scripts/setup_multisig.sh
+```
+
+| Variable | Default | Description |
+|---|---|---|
+| `NETWORK` | `testnet` | Target network (`testnet` or `mainnet`) |
+| `MULTISIG_IDENTITY` | `ndi-multisig` | CLI identity name for the multisig account |
+| `MULTISIG_SIGNERS` | — (required) | Space-separated signer public keys or identity names |
+| `SIGNER_WEIGHT` | `1` | Weight assigned to each signer |
+| `THRESHOLD_LOW` | `2` | Low threshold (used for most operations) |
+| `THRESHOLD_MEDIUM` | `2` | Medium threshold (used for payments and contract calls) |
+| `THRESHOLD_HIGH` | `2` | High threshold (used for changing signers/thresholds) |
+
+**Threshold guidance:** with three signers of weight `1` each and all thresholds set to `2`, any two signers can approve a contract call (including `accept_admin`), while a single compromised key cannot move funds or change the signer set. Keep `THRESHOLD_HIGH` at a value that requires a quorum of your signers so the signer set itself cannot be changed by one key.
+
+Verify the account configuration:
+
+```bash
+stellar account show --account <MULTISIG_ADDRESS> --network testnet
+```
+
+The output lists `thresholds` (`low_threshold`, `med_threshold`, `high_threshold`) and `signers` with their weights. Confirm the master key weight is `0` and the thresholds match the values above.
+
+### Signing multisig transactions
+
+Because the multisig account has no usable master key, every transaction sourced from `<MULTISIG_ADDRESS>` must be signed by at least `THRESHOLD_MEDIUM` weight of signers. With the Stellar CLI, pass each signer identity with `--sign-with-key`:
+
+```bash
+stellar contract invoke \
+  --id <CONTRACT_ID> \
+  --source-account <MULTISIG_ADDRESS> \
+  --sign-with-key signer-a \
+  --sign-with-key signer-b \
+  --network testnet \
+  -- <function> <args...>
+```
+
+Each `--sign-with-key` value is a Stellar CLI identity name (or secret key) whose public key is registered as a signer on the multisig account. The CLI collects the signatures and submits the transaction once the threshold is met.
+
+---
+
+## Admin transfer
+
+After deployment, ownership sits with the deployer identity. Hand it to the multisig account before any mainnet traffic using the two-step `propose_admin` / `accept_admin` flow. This prevents ownership from being transferred to a mistyped or uncontrolled address: the new owner must actively accept.
+
+### Step 1 — propose the new admin
+
+The current owner (the deployer) proposes the multisig account as the pending admin:
+
+```bash
+# Propose on NdiToken
 stellar contract invoke \
   --id <NDI_TOKEN> \
   --source-account ndi-deployer \
   --network testnet \
-  -- transfer_ownership \
-     --new_owner <MULTISIG_ADDRESS>
+  -- propose_admin \
+     --new_admin <MULTISIG_ADDRESS>
 
-# Transfer ownership on NdiLending
+# Propose on NdiLending
 stellar contract invoke \
   --id <NDI_LENDING> \
   --source-account ndi-deployer \
   --network testnet \
-  -- transfer_ownership \
-     --new_owner <MULTISIG_ADDRESS>
+  -- propose_admin \
+     --new_admin <MULTISIG_ADDRESS>
 
-# Transfer ownership on NdiStaking
+# Propose on NdiStaking
 stellar contract invoke \
   --id <NDI_STAKING> \
   --source-account ndi-deployer \
   --network testnet \
-  -- transfer_ownership \
-     --new_owner <MULTISIG_ADDRESS>
+  -- propose_admin \
+     --new_admin <MULTISIG_ADDRESS>
 ```
 
-The `transfer_ownership` function is provided by the `stellar_access::ownable` library. After this call, only `<MULTISIG_ADDRESS>` can call owner-only functions (`mint`, `pause`, `upgrade`, `set_borrower`, `set_interest_rate`, `set_deposit_cap`, `emergency_withdraw`).
+After this step the current owner is unchanged; `<MULTISIG_ADDRESS>` is recorded as the pending admin.
 
-Verify the new owner:
+### Step 2 — accept the admin role
+
+The multisig account accepts ownership. This call is sourced from `<MULTISIG_ADDRESS>` and must be signed by a quorum of multisig signers (see [Signing multisig transactions](#signing-multisig-transactions)):
 
 ```bash
+# Accept on NdiToken
+stellar contract invoke \
+  --id <NDI_TOKEN> \
+  --source-account <MULTISIG_ADDRESS> \
+  --sign-with-key signer-a \
+  --sign-with-key signer-b \
+  --network testnet \
+  -- accept_admin
+
+# Accept on NdiLending
+stellar contract invoke \
+  --id <NDI_LENDING> \
+  --source-account <MULTISIG_ADDRESS> \
+  --sign-with-key signer-a \
+  --sign-with-key signer-b \
+  --network testnet \
+  -- accept_admin
+
+# Accept on NdiStaking
+stellar contract invoke \
+  --id <NDI_STAKING> \
+  --source-account <MULTISIG_ADDRESS> \
+  --sign-with-key signer-a \
+  --sign-with-key signer-b \
+  --network testnet \
+  -- accept_admin
+```
+
+`propose_admin` and `accept_admin` are provided by the `stellar_access::ownable` library. After `accept_admin` succeeds, only `<MULTISIG_ADDRESS>` can call owner-only functions (`mint`, `pause`, `upgrade`, `set_borrower`, `set_interest_rate`, `set_deposit_cap`, `emergency_withdraw`).
+
+### Verifying the handover
+
+Check the pending admin after step 1 and the owner after step 2, for each contract:
+
+```bash
+# Pending admin (should equal <MULTISIG_ADDRESS> between step 1 and step 2)
+stellar contract invoke --id <CONTRACT_ID> \
+  --source-account ndi-deployer --network testnet \
+  -- pending_admin
+
+# Current owner (should equal <MULTISIG_ADDRESS> after step 2)
 stellar contract invoke --id <CONTRACT_ID> \
   --source-account ndi-deployer --network testnet \
   -- owner
 ```
+
+`pending_admin` returns `None` once the handover is complete. Repeat for `<NDI_TOKEN>`, `<NDI_LENDING>`, and `<NDI_STAKING>`.
+
+### Testnet verification checklist
+
+Before treating the multisig handover as done, confirm on testnet:
+
+- [ ] `setup_multisig.sh` completed and `stellar account show --account <MULTISIG_ADDRESS> --network testnet` reports the expected signers, signer weights, and `low`/`med`/`high` thresholds, with master key weight `0`.
+- [ ] `propose_admin --new_admin <MULTISIG_ADDRESS>` was submitted from the deployer for all three contracts.
+- [ ] `pending_admin` returned `<MULTISIG_ADDRESS>` on all three contracts after step 1.
+- [ ] `accept_admin` was submitted from `<MULTISIG_ADDRESS>` with a quorum of signer signatures for all three contracts.
+- [ ] `owner` returns `<MULTISIG_ADDRESS>` on all three contracts and `pending_admin` returns `None`.
+- [ ] An owner-only call (for example `pause` followed by `unpause` on `ndi_staking`) succeeds when signed by the multisig quorum and fails when signed by the deployer alone.
+- [ ] The deployer identity no longer has any owner privileges on any contract.
+- [ ] The resulting contract IDs and multisig address are recorded in `stellar/deployments/testnet.json`.
 
 ---
 
@@ -493,16 +622,24 @@ stellar contract invoke --id <CONTRACT_ID> \
 All three contracts support pause/unpause via the owner:
 
 ```bash
-# Pause NdiStaking
+# Pause NdiStaking (signed by the multisig quorum)
 stellar contract invoke --id <NDI_STAKING> \
-  --source-account ndi-deployer --network testnet \
-  -- pause --caller <OWNER_ADDRESS>
+  --source-account <MULTISIG_ADDRESS> \
+  --sign-with-key signer-a \
+  --sign-with-key signer-b \
+  --network testnet \
+  -- pause --caller <MULTISIG_ADDRESS>
 
-# Unpause NdiStaking
+# Unpause NdiStaking (signed by the multisig quorum)
 stellar contract invoke --id <NDI_STAKING> \
-  --source-account ndi-deployer --network testnet \
-  -- unpause --caller <OWNER_ADDRESS>
+  --source-account <MULTISIG_ADDRESS> \
+  --sign-with-key signer-a \
+  --sign-with-key signer-b \
+  --network testnet \
+  -- unpause --caller <MULTISIG_ADDRESS>
 ```
+
+Once ownership has been handed to the multisig, every owner-only call must be sourced from `<MULTISIG_ADDRESS>` and signed by a quorum of its signers (see [Signing multisig transactions](#signing-multisig-transactions)).
 
 While paused:
 
@@ -534,6 +671,12 @@ Fund the staking reward pool using `fund_rewards` before users stake.
 
 **Contract invoke fails with `HostError: ContractError(1)`**
 Error code 1 on NdiStaking is `InvalidAmount`; on NdiLending it is `InvalidAmount`; on NdiToken it is `InvalidAmount`. Check that the `--amount` argument is positive and in stroops (not in display units).
+
+**`accept_admin` fails with an authorization error**
+The transaction was not signed by enough multisig signers, or was sourced from the wrong account. Source the call from `<MULTISIG_ADDRESS>` and pass at least `THRESHOLD_MEDIUM` weight of signers via `--sign-with-key`. Confirm the signer weights with `stellar account show --account <MULTISIG_ADDRESS> --network testnet`.
+
+**`propose_admin` fails with an authorization error**
+Only the current owner can propose a new admin. Check `owner` on the contract; if ownership has already been handed to the multisig, the proposal must be sourced from `<MULTISIG_ADDRESS>` and signed by the multisig quorum.
 
 ---
 
