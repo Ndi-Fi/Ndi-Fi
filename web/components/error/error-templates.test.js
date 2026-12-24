@@ -142,6 +142,83 @@ test('Soroban contract codes use the contract hint', () => {
   assert.equal(classifyError('Error(Contract, #99)', { contract: 'staking' }), 'unknown-contract-error');
 });
 
+// ── Stellar contract error-code tables ──────────────────────────────────────
+
+test('LendingError codes map to readable templates', () => {
+  const expected = {
+    1: 'not-authorized',
+    2: 'invalid-amount',
+    3: 'insufficient-collateral',
+    4: 'borrow-limit-exceeded',
+    5: 'loan-already-open',
+    6: 'no-active-loan',
+    7: 'full-repayment-required',
+    8: 'insufficient-liquidity',
+    9: 'not-liquidatable',
+    10: 'collateral-locked',
+    11: 'token-not-supported',
+    12: 'transfer-failed',
+  };
+  for (const [code, template] of Object.entries(expected)) {
+    const err = new Error(`HostError: Error(Contract, #${code})`);
+    assert.equal(classifyError(err, { contract: 'lending' }), template, `lending #${code}`);
+    assert.equal(classifyError(err, { contract: 'ndi_lending' }), template, `ndi_lending #${code}`);
+  }
+});
+
+test('StakingError codes map to readable templates', () => {
+  const expected = {
+    1: 'not-authorized',
+    2: 'already-staked',
+    3: 'no-active-stake',
+    4: 'no-rewards',
+    5: 'cooldown-active',
+    6: 'withdrawal-already-requested',
+    7: 'withdrawal-not-requested',
+    8: 'amount-out-of-range',
+    9: 'insufficient-balance',
+    10: 'deposit-cap-reached',
+  };
+  for (const [code, template] of Object.entries(expected)) {
+    const err = new Error(`HostError: Error(Contract, #${code})`);
+    assert.equal(classifyError(err, { contract: 'staking' }), template, `staking #${code}`);
+    assert.equal(classifyError(err, { contract: 'ndi_staking' }), template, `ndi_staking #${code}`);
+  }
+});
+
+test('TokenError codes map to readable templates', () => {
+  const expected = {
+    1: 'not-authorized',
+    2: 'insufficient-balance',
+    3: 'allowance-too-low',
+    4: 'invalid-amount',
+    5: 'transfer-failed',
+  };
+  for (const [code, template] of Object.entries(expected)) {
+    const err = new Error(`HostError: Error(Contract, #${code})`);
+    assert.equal(classifyError(err, { contract: 'token' }), template, `token #${code}`);
+  }
+});
+
+test('unknown Stellar contract codes fall back to a generic message that includes the code', () => {
+  for (const contract of ['lending', 'staking', 'token']) {
+    const code = 4242;
+    const err = new Error(`HostError: Error(Contract, #${code})`);
+    const described = describeError(err, { contract });
+    assert.equal(described.code, 'unknown-contract-error', `${contract}: template`);
+    assert.match(described.message, new RegExp(String(code)), `${contract}: message includes code`);
+    assert.ok(described.title.trim(), `${contract}: has a title`);
+  }
+});
+
+test('Stellar contract code tables are translated in every locale', () => {
+  for (const locale of ERROR_LOCALES) {
+    const pack = ERROR_MESSAGES[locale];
+    assert.ok(pack.templates['unknown-contract-error'], `${locale}: unknown-contract-error`);
+    assert.ok(pack.templates['unknown-contract-error'].message.includes('{code}'), `${locale}: code placeholder`);
+  }
+});
+
 test('reason matching respects word boundaries', () => {
   // "no rewards" must not match inside an unrelated longer word.
   assert.notEqual(classifyError('execution reverted: unknown rewardsx'), 'no-rewards');

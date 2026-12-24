@@ -155,8 +155,13 @@ const REVERT_REASONS = Object.freeze(
   ].sort((a, b) => b[0].length - a[0].length),
 );
 
-/** Soroban `contracterror` codes, per contract (stellar/contracts/ndi_{lending,staking}/src/errors.rs). */
-const SOROBAN_ERRORS = Object.freeze({
+/**
+ * Soroban `contracterror` codes, per contract. Keep in sync with
+ * `stellar/contracts/ndi_{lending,staking,token}/src/errors.rs`
+ * (LendingError, StakingError, TokenError). The numeric value is the
+ * `#[contracterror]` discriminant; the mapped value is a template code.
+ */
+export const SOROBAN_ERRORS = Object.freeze({
   lending: Object.freeze({
     1: 'invalid-amount',
     2: 'deposit-cap-reached',
@@ -184,6 +189,14 @@ const SOROBAN_ERRORS = Object.freeze({
     10: 'contract-reverted',
     11: 'calculation-overflow',
   }),
+  token: Object.freeze({
+    1: 'invalid-amount',
+    2: 'insufficient-balance',
+    3: 'allowance-too-low',
+    4: 'not-authorized',
+    5: 'transfer-failed',
+    6: 'contract-reverted',
+  }),
 });
 
 /** Which Soroban table a `contract` hint selects. */
@@ -195,7 +208,29 @@ const SOROBAN_CONTRACT_ALIASES = Object.freeze({
   staking: 'staking',
   ndi_staking: 'staking',
   ndistaking: 'staking',
+  token: 'token',
+  ndi_token: 'token',
+  nditoken: 'token',
+  ndi: 'token',
 });
+
+/**
+ * Resolve a Soroban contract error code for a contract hint.
+ *
+ * @param {string|number} code  numeric `contracterror` discriminant
+ * @param {string} [contractHint]  'lending' | 'staking' | 'token' (aliases ok)
+ * @returns {{ code: string, known: boolean, contract: string|null, numeric: string }}
+ *   `known` is false when the contract is unknown or the code is not in its
+ *   table; `code` is then `unknown-contract-error` and `numeric` carries the
+ *   raw number so the UI can show it.
+ */
+export function resolveSorobanError(code, contractHint) {
+  const numeric = String(code);
+  const contract = SOROBAN_CONTRACT_ALIASES[String(contractHint || '').toLowerCase()] ?? null;
+  const mapped = contract ? SOROBAN_ERRORS[contract]?.[numeric] : undefined;
+  if (mapped) return { code: mapped, known: true, contract, numeric };
+  return { code: 'unknown-contract-error', known: false, contract, numeric };
+}
 
 // ---------------------------------------------------------------------------
 // Wallet / RPC tables
@@ -323,9 +358,8 @@ export function collectErrorSignals(raw) {
 function sorobanCode(text, contractHint) {
   const match = /error\(\s*contract\s*,\s*#(\d+)\s*\)/i.exec(text);
   if (!match) return null;
-  const table = SOROBAN_ERRORS[SOROBAN_CONTRACT_ALIASES[String(contractHint || '').toLowerCase()]];
   // Without knowing which contract failed, the number is ambiguous.
-  return table?.[match[1]] ?? 'unknown-contract-error';
+  return resolveSorobanError(match[1], contractHint).code;
 }
 
 /**
@@ -416,7 +450,10 @@ export function describeError(raw, { locale = 'en', contract, vars = {} } = {}) 
   const template = getErrorTemplate(code);
   const messages = getMessages(locale);
   const copy = messages.templates[code] ?? messages.templates.unknown;
-  const fill = (s) => String(s ?? '').replace(/\{(\w+)\}/g, (m, k) => (vars[k] ?? messages.defaults[k] ?? m));
+  // Unknown Soroban codes surface the numeric code in the generic message.
+  const sorobanMatch = code === 'unknown-contract-error' ? /error\(\s*contract\s*,\s*#(\d+)\s*\)/i.exec(collectErrorSignals(raw).texts.join(' \n ')) : null;
+  const resolvedVars = sorobanMatch ? { ...vars, code: vars.code ?? sorobanMatch[1] } : vars;
+  const fill = (s) => String(s ?? '').replace(/\{(\w+)\}/g, (m, k) => (resolvedVars[k] ?? messages.defaults[k] ?? m));
   const label = template.action === 'none' ? '' : fill(copy.action ?? messages.actions[template.action]);
 
   return Object.freeze({

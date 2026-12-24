@@ -231,6 +231,30 @@ The blocking job builds inside the `Dockerfile.foundry` image, so to change the
 pinned version, update `FOUNDRY_VERSION` there (and this table if needed) in
 the same PR.
 
+### Stellar CI (`stellar.yml`)
+
+The Stellar workflow runs on every PR that touches `stellar/**` (and on pushes to
+`main`). It is a **required branch-protection check**: a PR cannot merge while it
+is red. The job runs:
+
+```bash
+cargo fmt --all --check
+cargo clippy --all-targets --locked -- -D warnings
+cargo test --workspace --locked
+stellar contract build
+```
+
+Clippy warnings are treated as errors (`-D warnings`), so fix them locally before
+pushing. `cargo test --workspace` compiles and tests every crate in the Stellar
+workspace — a crate that does not compile fails the job.
+
+### Branch protection
+
+Required checks on `main` include the Stellar job from `stellar.yml`, the pinned
+Foundry job from `test.yml`, and the `Env check` workflow. Maintainers configure
+these in the repository's branch-protection settings; if you add a new blocking
+workflow, update the settings and this section in the same PR.
+
 ### Build artifacts
 
 CI uploads build outputs so you can inspect or deploy them without rebuilding.

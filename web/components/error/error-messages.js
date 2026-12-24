@@ -586,6 +586,95 @@ const fr = {
   },
 };
 
+/**
+ * Stellar contract error codes → user-facing template keys.
+ *
+ * Mirrors the `#[contracterror]` enums in the contracts' `errors.rs` files:
+ *   - LendingError (contracts/lending/src/errors.rs)
+ *   - StakingError (contracts/staking/src/errors.rs)
+ *   - TokenError   (contracts/token/src/errors.rs)
+ *
+ * `error-messages.test.js` checks this table against those enums, so the two
+ * must be updated together. Codes not listed here fall back to
+ * `unknown-contract-error`, which includes the numeric code in the copy.
+ */
+export const CONTRACT_ERROR_CODES = Object.freeze({
+  lending: Object.freeze({
+    1: 'not-authorized',
+    2: 'invalid-amount',
+    3: 'insufficient-balance',
+    4: 'insufficient-collateral',
+    5: 'collateral-locked',
+    6: 'borrow-limit-exceeded',
+    7: 'loan-already-open',
+    8: 'no-active-loan',
+    9: 'full-repayment-required',
+    10: 'insufficient-liquidity',
+    11: 'token-not-supported',
+    12: 'not-liquidatable',
+    13: 'transfer-failed',
+    14: 'calculation-overflow',
+    15: 'amount-out-of-range',
+    16: 'deposit-cap-reached',
+    17: 'vault-maintenance',
+  }),
+  staking: Object.freeze({
+    1: 'not-authorized',
+    2: 'invalid-amount',
+    3: 'already-staked',
+    4: 'no-active-stake',
+    5: 'no-rewards',
+    6: 'reward-pool-empty',
+    7: 'withdrawal-already-requested',
+    8: 'withdrawal-not-requested',
+    9: 'cooldown-active',
+    10: 'insufficient-balance',
+    11: 'transfer-failed',
+    12: 'calculation-overflow',
+  }),
+  token: Object.freeze({
+    1: 'not-authorized',
+    2: 'insufficient-balance',
+    3: 'allowance-too-low',
+    4: 'invalid-amount',
+    5: 'transfer-failed',
+    6: 'calculation-overflow',
+  }),
+});
+
+/** Contract names covered by `CONTRACT_ERROR_CODES`. */
+export const CONTRACT_NAMES = Object.freeze(Object.keys(CONTRACT_ERROR_CODES));
+
+/**
+ * Resolve a numeric contract error code to a template key.
+ * Unknown codes (or unknown contracts) return `unknown-contract-error`.
+ */
+export function templateKeyForContractError(contract, code) {
+  const table = CONTRACT_ERROR_CODES[String(contract || '').toLowerCase()];
+  const numeric = Number(code);
+  if (table && Number.isInteger(numeric) && Object.prototype.hasOwnProperty.call(table, numeric)) {
+    return table[numeric];
+  }
+  return 'unknown-contract-error';
+}
+
+/**
+ * Resolve a numeric contract error code to a user-facing message.
+ * Unknown codes get the generic message with the numeric code appended.
+ */
+export function messageForContractError(contract, code, locale = 'en') {
+  const messages = getMessages(locale);
+  const key = templateKeyForContractError(contract, code);
+  const template = messages.templates[key] || messages.templates['unknown-contract-error'];
+  if (key !== 'unknown-contract-error') return { key, ...template };
+  const numeric = Number.isFinite(Number(code)) ? Number(code) : String(code);
+  return {
+    key,
+    title: template.title,
+    message: `${template.message} (code ${numeric})`,
+  };
+}
+
 export const ERROR_MESSAGES = Object.freeze({ en, es, fr });
 
 /** Locales with full translations. */
