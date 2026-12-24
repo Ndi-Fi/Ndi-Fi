@@ -130,6 +130,23 @@
         font-size: var(--ndi-text-xs);
         color: var(--ndi-color-muted);
       }
+      .app-nav {
+        display: flex;
+        flex-wrap: wrap;
+        gap: var(--ndi-space-2);
+        margin-top: var(--ndi-space-3);
+      }
+      .app-nav a {
+        padding: 0.25rem 0.6rem;
+        border: 1px solid var(--ndi-color-border);
+        border-radius: var(--ndi-radius-md);
+        color: var(--ndi-color-foreground);
+        font-size: var(--ndi-text-sm);
+        text-decoration: none;
+      }
+      .app-nav a:hover {
+        background: var(--ndi-color-surface-muted);
+      }
       .metrics,
       .stat-grid {
         display: grid;
@@ -294,6 +311,13 @@
         <ndi-button variant="secondary" id="freighter-connect">Connect Freighter</ndi-button>
         <span class="wallet-status" id="stellar-wallet-status">Stellar wallet: disconnected</span>
       </div>
+      <nav class="app-nav" aria-label="App screens">
+        <a href="#repay">Repay</a>
+        <a href="#liquidate">Liquidate</a>
+        <a href="#staking-ethereum">Staking (Ethereum)</a>
+        <a href="#staking-stellar">Staking (Stellar)</a>
+        <a href="#ndipoint">NdiPoint</a>
+      </nav>
     </header>
 
     <main>
@@ -537,8 +561,39 @@
           </div>
         </div>
       </section>
+
+      <section class="card" id="repay">
+        <h2>Repay</h2>
+        <p>Repay a loan partially or in full; accrued interest is refreshed after each transaction.</p>
+        <ndi-repay-screen></ndi-repay-screen>
+      </section>
+
+      <section class="card" id="liquidate">
+        <h2>Liquidate</h2>
+        <p>Liquidatable loans and a repay-and-seize action for under-collateralized positions.</p>
+        <ndi-liquidate-screen></ndi-liquidate-screen>
+      </section>
+
+      <section class="card" id="staking-ethereum">
+        <h2>Staking — Ethereum</h2>
+        <p>Stake a Uniswap V3 NFT position, view accrued rewards, claim, and unstake after cooldown.</p>
+        <ndi-staking-screen chain="ethereum"></ndi-staking-screen>
+      </section>
+
+      <section class="card" id="staking-stellar">
+        <h2>Staking — Stellar</h2>
+        <p>Stake LP tokens, claim NDI rewards, and unstake with cooldown via Freighter.</p>
+        <ndi-staking-screen chain="stellar"></ndi-staking-screen>
+      </section>
+
+      <section class="card" id="ndipoint">
+        <h2>NdiPoint</h2>
+        <p>View your NDI balance and claimable rewards, and approve gaslessly with EIP-2612 permit.</p>
+        <ndi-ndipoint-dashboard></ndi-ndipoint-dashboard>
+      </section>
     </main>
 
+    <ndi-toast id="toasts" aria-live="polite"></ndi-toast>
     <div class="toast-host" id="toast-host" aria-live="polite"></div>
 
     <ndi-footer base-url="../"></ndi-footer>
@@ -552,6 +607,11 @@
     <script type="module" src="./components/borrow/ndi-borrow-screen.js"></script>
     <script type="module" src="./components/wallet/ndi-freighter-connect.js"></script>
     <script type="module" src="./components/toast/ndi-toast.js"></script>
+    <script type="module" src="./components/shared/ndi-shared.js"></script>
+    <script type="module" src="./components/repay/ndi-repay-screen.js"></script>
+    <script type="module" src="./components/liquidate/ndi-liquidate-screen.js"></script>
+    <script type="module" src="./components/staking/ndi-staking-screen.js"></script>
+    <script type="module" src="./components/ndipoint/ndi-ndipoint-dashboard.js"></script>
     <script type="module" src="./components/portfolio/portfolio-view.js"></script>
     <script type="module" src="./components/tx/tx-store.js"></script>
     <script type="module" src="./components/health/health-factor.js"></script>
@@ -755,6 +815,19 @@
         store.fail(last);
         log(`fail ${last} → rolled back to ${fmt(store.getOptimisticState().balances.get('DAI'))}`);
       });
+
+      // ---- Screen navigation -------------------------------------------
+      // Screens are rendered as sections on this page; the nav links scroll
+      // to them and the hash is honoured on load.
+      const toasts = document.getElementById('toasts');
+      document.addEventListener('ndi:tx-status', (event) => {
+        const { status, message } = event.detail ?? {};
+        if (!toasts || typeof toasts.show !== 'function') return;
+        toasts.show({ message: message ?? status, variant: status === 'error' ? 'danger' : 'info' });
+      });
+      if (location.hash) {
+        document.querySelector(location.hash)?.scrollIntoView({ behavior: 'smooth' });
+      }
 
       // ---- Portfolio dashboard -----------------------------------------
       const portfolioRoot = document.getElementById('portfolio-root');
