@@ -101,6 +101,24 @@ contract NdiStaking is Ownable, ReentrancyGuard {
     /// @param amount Amount of underlying assets withdrawn.
     event ProfitsSkimmed(address indexed to, uint256 amount);
 
+    /// @notice Emitted once at deployment with the validated constructor parameters.
+    /// @param stakeToken Address of the staking token.
+    /// @param rewardToken Address of the reward token.
+    /// @param vault Address of the ERC-4626 vault.
+    /// @param apy Annual percentage rate used for reward calculations.
+    /// @param minStake Minimum stake amount.
+    /// @param maxStake Maximum stake amount.
+    /// @param minDuration Minimum staking duration in seconds.
+    event Initialized(
+        address indexed stakeToken,
+        address indexed rewardToken,
+        address indexed vault,
+        uint256 apy,
+        uint256 minStake,
+        uint256 maxStake,
+        uint256 minDuration
+    );
+
     /// @notice Deploys the staking contract.
     /// @param _stakeToken Address of the ERC-20 token accepted as a stake.
     /// @param _rewardToken Address of the ERC-20 token used for rewards.
@@ -121,6 +139,11 @@ contract NdiStaking is Ownable, ReentrancyGuard {
         uint256 _minDuration
     ) Ownable(initialOwner) {
         require(_stakeToken != address(0) && _rewardToken != address(0) && _vault != address(0), "Zero address");
+        require(initialOwner != address(0), "Zero owner");
+        require(_apy > 0 && _apy <= 10_000, "APY out of range (1-10000 bps)");
+        require(_minStake > 0, "Min stake must be non-zero");
+        require(_maxStake >= _minStake, "Max stake must be >= min stake");
+        require(_minDuration > 0 && _minDuration <= 365 days, "Min duration out of range");
         stakeToken = IERC20(_stakeToken);
         rewardToken = IERC20(_rewardToken);
         vault = IERC4626(_vault);
@@ -131,6 +154,8 @@ contract NdiStaking is Ownable, ReentrancyGuard {
         minDuration = _minDuration;
 
         require(vault.asset() == _stakeToken, "Vault asset mismatch");
+
+        emit Initialized(_stakeToken, _rewardToken, _vault, _apy, _minStake, _maxStake, _minDuration);
     }
 
     /// @notice Stakes tokens and deposits them into the vault on behalf of this contract.
