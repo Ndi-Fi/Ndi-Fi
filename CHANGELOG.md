@@ -27,8 +27,13 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Version
 - Icon set: 46 SVG icons, `<ndi-icon>`, `iconSvg()` and iconography guidelines (`web/components/icon/`, `web/icons.html`) — closes #146
 - Dark mode to WCAG AA: contrast audit and CI test for every token pair, no-flash theme runtime (`web/design-tokens/contrast.js`, `web/theme/`, `docs/design/05-dark-mode.md`) — closes #147
 - Onboarding: guided tour, contextual hints, wallet prompts and borrowing risk acknowledgement (`web/components/onboarding/`, `docs/design/06-onboarding.md`) — closes #152
+- Theme toggle: `<ndi-theme-toggle>`, Tailwind `class` dark mode, system/cross-tab theme sync, no-flash init script on every page (`web/theme/`) — closes #106
+- Governance preview: read-only proposal list and detail with vote breakdown, skeleton and empty states (`web/governance/`, `web/governance.html`) — closes #114
+- Onboarding tour localised in English, Spanish and French, with arrow-key navigation (`web/components/onboarding/onboarding-locales.js`) — closes #115
+- Deep links: `/:chain/loan/:account`, `/:chain/stake/:account`, `/:chain/tx/:hash` on every chain, with `<ndi-deep-link-view>` and not-found handling (`web/routes/`, `web/deep-link.html`) — closes #116
 
 ### Changed
+- Tailwind `darkMode` switched from `['selector', '[data-theme="dark"]']` to `'class'`; `theme.js` keeps `.dark`/`.light` on `<html>` in step with the resolved theme (#106)
 - Light-theme `success`, `warning`, `info` and `focus-ring` tokens darkened to meet WCAG AA (#147)
 
 ---
