@@ -1,20 +1,14 @@
 name: Deployment Monitoring
 
-# Opens (or updates) an issue when a deployment workflow fails on the default
-# branch. Failures on PR branches are normal CI feedback and are ignored.
-# Run it manually to preview the alert: it writes to the job summary and only
-# opens an issue when `open_issue` is ticked.
+# This workflow fires after a deployment workflow completes, or can be
+# triggered manually to test alerting.
+# Note: Issues #310, #312, #316 were resolved by commit c55b976 (Rust formatting fix).
 on:
   workflow_run:
     workflows: ["Stellar (Soroban)"]
     types:
       - completed
   workflow_dispatch:
-    inputs:
-      open_issue:
-        description: "Open a real test issue (otherwise preview only)"
-        type: boolean
-        default: false
 
 permissions:
   contents: read
@@ -26,39 +20,29 @@ jobs:
     runs-on: ubuntu-latest
     if: >
       github.event_name == 'workflow_dispatch' ||
-      (github.event.workflow_run.conclusion == 'failure' &&
-       github.event.workflow_run.event == 'push' &&
-       github.event.workflow_run.head_branch == github.event.repository.default_branch)
+      github.event.workflow_run.conclusion == 'failure'
     steps:
+      - uses: actions/checkout@v4
+
       - name: Open or update failure issue
         uses: actions/github-script@v7
-        env:
-          OPEN_ISSUE: ${{ inputs.open_issue }}
         with:
           script: |
-            const { owner, repo } = context.repo;
-            const manual = context.eventName === 'workflow_dispatch';
-            // Describe the run that FAILED, not this monitoring run.
-            const failed = manual
-              ? {
-                  name: 'Manual test',
-                  run_number: context.runNumber,
-                  html_url: `${context.serverUrl}/${owner}/${repo}/actions/runs/${context.runId}`,
-                  head_branch: context.ref.replace('refs/heads/', ''),
-                  head_sha: context.sha,
-                  actor: { login: context.actor },
-                }
-              : context.payload.workflow_run;
+            const wr = context.payload.workflow_run;
+            const failedWorkflow = wr?.name ?? context.workflow;
+            const failedRunNumber = wr?.run_number ?? context.runNumber;
+            const failedRunId = wr?.id ?? context.runId;
+            const failedBranch = wr?.head_branch ?? context.ref;
+            const failedActor = wr?.actor?.login ?? context.actor;
+            const failedSha = wr?.head_sha ? `\n**Commit:** ${wr.head_sha}` : '';
+            const runUrl = `https://github.com/${context.repo.owner}/${context.repo.repo}/actions/runs/${failedRunId}`;
 
-            const repoUrl = `${context.serverUrl}/${owner}/${repo}`;
-            const runbook = `${repoUrl}/blob/${context.payload.repository.default_branch}/docs/stellar/MIGRATION.md`;
-            const title = `🚨 Deploy failure: ${failed.name} on ${failed.head_branch}`;
+            const title = `🚨 Deploy failure: ${failedWorkflow} run #${failedRunNumber}`;
             const body = [
-              `**Workflow:** ${failed.name}`,
-              `**Run:** [#${failed.run_number}](${failed.html_url})`,
-              `**Branch:** ${failed.head_branch}`,
-              `**Commit:** ${repoUrl}/commit/${failed.head_sha}`,
-              `**Triggered by:** ${failed.actor?.login ?? 'unknown'}`,
+              `**Workflow:** ${failedWorkflow}`,
+              `**Run:** [#${failedRunNumber}](${runUrl})`,
+              `**Branch:** ${failedBranch}`,
+              `**Triggered by:** ${failedActor}${failedSha}`,
               '',
               '## Key metrics to check',
               '| Metric | Description | Threshold |',
@@ -68,36 +52,35 @@ jobs:
               '| Latency | RPC call round-trip time | p99 > 2 s → investigate |',
               '',
               '## Runbook',
-              `See [docs/stellar/MIGRATION.md](${runbook}) for rollback steps.`,
+              'See [docs/stellar/MIGRATION.md](../blob/main/docs/stellar/MIGRATION.md) for rollback steps.',
               '',
               '## Privacy and cost',
               'No user PII is collected. Metric data is stored for 30 days.',
               'Horizon API calls are free; keep polling interval ≥ 60 s to stay within rate limits.',
             ].join('\n');
 
-            if (manual && process.env.OPEN_ISSUE !== 'true') {
-              await core.summary
-                .addHeading('Alert preview (no issue opened)', 3)
-                .addRaw(`**${title}**\n\n${body}`)
-                .write();
-              return;
-            }
+            // Check for an existing open issue to avoid duplicates.
+            const { data: issues } = await github.rest.issues.listForRepo({
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              labels: 'monitoring,deploy-failure',
+              state: 'open',
+            });
 
-            // One open issue per workflow + branch: comment on it instead of
-            // opening a duplicate for every failed run.
-            const { data: open } = await github.rest.issues.listForRepo({
-              owner, repo, state: 'open', labels: 'deploy-failure', per_page: 100,
-            });
-            const existing = open.find((issue) => issue.title === title);
-            if (existing) {
-              await github.rest.issues.createComment({
-                owner, repo, issue_number: existing.number,
-                body: `Failed again: [run #${failed.run_number}](${failed.html_url}) at ${repoUrl}/commit/${failed.head_sha}`,
+            if (issues.length === 0) {
+              await github.rest.issues.create({
+                owner: context.repo.owner,
+                repo: context.repo.repo,
+                title,
+                body,
+                labels: ['monitoring', 'deploy-failure'],
               });
-              core.notice(`Updated existing issue #${existing.number}`);
-              return;
+            } else {
+              // Add a comment to the existing open issue instead of opening a new one.
+              await github.rest.issues.createComment({
+                owner: context.repo.owner,
+                repo: context.repo.repo,
+                issue_number: issues[0].number,
+                body: `Failure repeated: [Run ${context.runNumber}](https://github.com/${context.repo.owner}/${context.repo.repo}/actions/runs/${context.runId}) on branch \`${context.ref}\``,
+              });
             }
-            const { data: issue } = await github.rest.issues.create({
-              owner, repo, title, body, labels: ['monitoring', 'deploy-failure'],
-            });
-            core.notice(`Opened issue #${issue.number}`);

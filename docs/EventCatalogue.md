@@ -10,10 +10,10 @@ This document lists every event emitted by the Ndi-Fi contracts on both the Soli
 
 | Event | Fields | Emitted when |
 |---|---|---|
-| `deposited(uint256 amount)` | `amount` – asset tokens deposited | A caller successfully calls `deposit()` |
-| `withdrawSuccessful()` | _(none)_ | `emergencyWithdraw()` transfers the vault balance |
-| `redeemed()` | _(none)_ | A caller successfully calls `redeem()` |
-| `minted(uint256 shares)` | `shares` – share tokens minted | A caller successfully calls `mint()` |
+| `Deposited(address indexed caller, address indexed receiver, uint256 amount)` | `caller` – address that called `deposit()`; `receiver` – address receiving shares; `amount` – asset tokens deposited | A caller successfully calls `deposit()` |
+| `WithdrawSuccessful(address indexed recipient, uint256 amount)` | `recipient` – address receiving recovered assets; `amount` – asset tokens sent | `emergencyWithdraw()` transfers the vault balance |
+| `Redeemed(address indexed caller, address indexed receiver, uint256 shares)` | `caller` – address that called `redeem()`; `receiver` – address receiving assets; `shares` – shares burned | A caller successfully calls `redeem()` |
+| `Minted(address indexed caller, address indexed receiver, uint256 shares)` | `caller` – address that called `mint()`; `receiver` – address receiving shares; `shares` – share tokens minted | A caller successfully calls `mint()` |
 | `LendingTokensWithdrawn(address indexed borrower, uint256 amount)` | `borrower` – recipient of the tokens; `amount` – asset tokens sent | `withdrawForLoan()` transfers tokens to the lending contract |
 | `LendingContractUpdated(address indexed oldContract, address indexed newContract)` | `oldContract` – previous authorized lending address; `newContract` – newly authorized address | Owner calls `setAuthorizedLendingContract()` |
 
@@ -31,7 +31,7 @@ This document lists every event emitted by the Ndi-Fi contracts on both the Soli
 | `RewardClaimed(address indexed user, uint256 reward)` | `user` – claimer; `reward` – reward tokens paid | `claimRewards()` pays out rewards |
 | `WithdrawalRequested(address indexed user, uint256 amount)` | `user` – requester; `amount` – staked amount queued | `requestWithdrawal()` records the 21-day cooldown |
 | `Withdrawn(address indexed user, uint256 stakedAmount, uint256 rewardAmount)` | `user` – withdrawer; `stakedAmount` – principal returned; `rewardAmount` – final reward paid | `executeWithdrawal()` completes after the cooldown |
-| `ProfitsSkimmed(address to, uint256 amount)` | `to` – recipient; `amount` – profit assets transferred | Owner calls `skimProfits()` |
+| `ProfitsSkimmed(address indexed to, uint256 amount)` | `to` – recipient (indexed); `amount` – profit assets transferred | Owner calls `skimProfits()` |
 
 ---
 
@@ -77,6 +77,9 @@ Soroban events are structured as `(contract_id, topics, data)`. The `#[topic]` f
 |---|---|---|---|
 | `RewardDistributed` | `recipient: Address` | `amount: i128`, `reason: String` | `distribute_reward()` or `distribute_rewards()` mints tokens |
 | `TokensRecovered` | `token: Address`, `to: Address` | `amount: i128` | Owner calls `recover_tokens()` |
+| `AdminProposed` | `current_admin: Address`, `proposed_admin: Address` | _(none)_ | Current admin calls `propose_admin()` to start a two-step admin transfer |
+| `AdminChanged` | `old_admin: Address`, `new_admin: Address` | _(none)_ | Proposed admin calls `accept_admin()` and the admin role is transferred |
+| `Upgraded` | `admin: Address` | `new_wasm_hash: BytesN<32>` | Admin calls `upgrade()` to replace the contract implementation |
 
 **Inherited SEP-41 events** (emitted by `stellar_tokens` base):
 - `transfer` topic on every `transfer()` and `transfer_from()`.
@@ -94,6 +97,9 @@ Soroban events are structured as `(contract_id, topics, data)`. The `#[topic]` f
 | `Unstaked` | `user: Address` | `amount: i128`, `reward: i128` | `unstake()` completes after the cooldown |
 | `EmergencyWithdrawn` | `user: Address` | `amount: i128`, `forfeited_reward: i128` | `emergency_withdraw()` returns principal and forfeits pending rewards |
 | `RewardsFunded` | `from: Address` | `amount: i128` | `fund_rewards()` transfers reward tokens into the pool |
+| `AdminProposed` | `current_admin: Address`, `proposed_admin: Address` | _(none)_ | Current admin calls `propose_admin()` to start a two-step admin transfer |
+| `AdminChanged` | `old_admin: Address`, `new_admin: Address` | _(none)_ | Proposed admin calls `accept_admin()` and the admin role is transferred |
+| `Upgraded` | `admin: Address` | `new_wasm_hash: BytesN<32>` | Admin calls `upgrade()` to replace the contract implementation |
 
 ---
 
@@ -107,6 +113,9 @@ Soroban events are structured as `(contract_id, topics, data)`. The `#[topic]` f
 | `DepositCapUpdated` | _(none)_ | `old_cap: i128`, `new_cap: i128` | Owner calls `set_deposit_cap()` |
 | `InterestRateUpdated` | _(none)_ | `old_rate: i128`, `new_rate: i128` | Owner calls `set_interest_rate()` |
 | `EmergencyWithdrawn` | `to: Address` | `amount: i128` | Owner calls `emergency_withdraw()` while paused |
+| `AdminProposed` | `current_admin: Address`, `proposed_admin: Address` | _(none)_ | Current admin calls `propose_admin()` to start a two-step admin transfer |
+| `AdminChanged` | `old_admin: Address`, `new_admin: Address` | _(none)_ | Proposed admin calls `accept_admin()` and the admin role is transferred |
+| `Upgraded` | `admin: Address` | `new_wasm_hash: BytesN<32>` | Admin calls `upgrade()` to replace the contract implementation |
 
 **Inherited vault events** (emitted by `stellar_tokens` vault base):
 - `deposit` – on every `deposit()` or `mint()`.

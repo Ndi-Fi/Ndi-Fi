@@ -120,8 +120,10 @@ No marketing fluff the contracts can't back up.
 
 ### Stats strip
 
-Four `<StatChip>`s. Each value is live (polled every ~30s, debounced) and
-renders `—` while loading so the layout never jumps. Data sources:
+Four `<StatChip>`s. Each value is live (polled every ~30s, debounced). On
+initial load, use the label/value/secondary-line skeleton from
+[README.md](README.md#loading-and-skeleton-states), preserving all four slots;
+on refresh, retain the last value and show an inline status. Data sources:
 
 | Chip | Label | Value source | Secondary line |
 |---|---|---|---|

@@ -1,7 +1,11 @@
 use soroban_sdk::contracterror;
 
-/// Errors raised by the NdiStaking contract. OpenZeppelin modules use their
-/// own codes (pausable 1000+, ownable 2100+), so these stay below 100.
+/// Errors raised by the NdiStaking contract.
+///
+/// Codes follow the central error-code scheme documented in
+/// `docs/ERROR_CATALOGUE.md`: this contract owns the 1..=99 range, and
+/// OpenZeppelin modules use their own codes (pausable 1000+, ownable 2100+),
+/// so these stay below 100.
 #[contracterror]
 #[derive(Copy, Clone, Debug, Eq, PartialEq, PartialOrd, Ord)]
 #[repr(u32)]
@@ -28,4 +32,10 @@ pub enum StakingError {
     InvalidConfig = 10,
     /// Arithmetic overflow.
     MathOverflow = 11,
+    /// Operator is not the current owner.
+    Unauthorized = 12,
+    /// Contract is in an invalid state for this operation.
+    InvalidState = 13,
+    /// No pending admin proposal exists.
+    NoPendingAdmin = 14,
 }
