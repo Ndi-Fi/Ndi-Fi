@@ -177,6 +177,9 @@ export DEPLOYER=0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266
 
 ### 2. Deploy a test token and the vault
 
+The vault, lending and staking contracts run behind ERC-1967 proxies: deploy the
+implementation, then a proxy that initializes it. Always use the proxy address.
+
 ```bash
 forge create src/testMockDai.sol:MockDAI \
   --rpc-url "$RPC_URL" --private-key "$PRIVATE_KEY" --broadcast
@@ -184,10 +187,15 @@ forge create src/testMockDai.sol:MockDAI \
 export DAI=<printed MockDAI address>
 
 forge create src/NdiFiVault.sol:NdiFiVault \
-  --rpc-url "$RPC_URL" --private-key "$PRIVATE_KEY" --broadcast \
-  --constructor-args "$DAI" "$DEPLOYER"
+  --rpc-url "$RPC_URL" --private-key "$PRIVATE_KEY" --broadcast
+export VAULT_IMPL=<printed implementation address>
 
-export VAULT=<printed NdiFiVault address>
+forge create lib/openzeppelin-contracts/contracts/proxy/ERC1967/ERC1967Proxy.sol:ERC1967Proxy \
+  --rpc-url "$RPC_URL" --private-key "$PRIVATE_KEY" --broadcast \
+  --constructor-args "$VAULT_IMPL" \
+  "$(cast calldata "initialize(address,address)" "$DAI" "$DEPLOYER")"
+
+export VAULT=<printed ERC1967Proxy address>
 ```
 
 `MockDAI` mints 1,000,000 DAI to the deployer. It also exposes
@@ -210,18 +218,19 @@ minimal local setup, stake the same mock DAI held by the vault:
 
 ```bash
 forge create src/NdiFiStaking.sol:NdiStaking \
-  --rpc-url "$RPC_URL" --private-key "$PRIVATE_KEY" --broadcast \
-  --constructor-args \
-  "$DAI" "$NDI" "$VAULT" "$DEPLOYER" \
-  10 \
-  1000000000000000000 \
-  1000000000000000000000 \
-  0
+  --rpc-url "$RPC_URL" --private-key "$PRIVATE_KEY" --broadcast
+export STAKING_IMPL=<printed implementation address>
 
-export STAKING=<printed NdiStaking address>
+forge create lib/openzeppelin-contracts/contracts/proxy/ERC1967/ERC1967Proxy.sol:ERC1967Proxy \
+  --rpc-url "$RPC_URL" --private-key "$PRIVATE_KEY" --broadcast \
+  --constructor-args "$STAKING_IMPL" \
+  "$(cast calldata "initialize(address,address,address,address,uint256,uint256,uint256,uint256)" "$DAI" "$NDI" "$VAULT" "$DEPLOYER" \
+  10 1000000000000000000 1000000000000000000000 604800)"
+
+export STAKING=<printed ERC1967Proxy address>
 ```
 
-Constructor arguments, in order:
+Initializer arguments, in order:
 
 | Argument | Example | Meaning |
 |---|---|---|
@@ -232,7 +241,7 @@ Constructor arguments, in order:
 | `_apy` | `10` | Whole-percent APY used by the linear reward formula. |
 | `_minStake` | `1e18` | Minimum stake in token units. |
 | `_maxStake` | `1000e18` | Maximum stake in token units. |
-| `_minDuration` | `0` | Stored but not enforced in the current code. |
+| `_minDuration` | `604800` | 1 second to 365 days. Stored but not enforced when claiming. |
 
 Fund the reward pool before anyone claims:
 
@@ -287,14 +296,24 @@ export WETH=0xC02aaA39b223FE8D0A0e5C4F27eAD9083C756Cc2
 export WETH_USD=0x5f4eC3Df9cbd43714FE2740f5E3616155c5b8419
 
 forge create src/NdiFiVault.sol:NdiFiVault \
+  --rpc-url "$RPC_URL" --private-key "$PRIVATE_KEY" --broadcast
+export VAULT_IMPL=<printed implementation address>
+
+forge create lib/openzeppelin-contracts/contracts/proxy/ERC1967/ERC1967Proxy.sol:ERC1967Proxy \
   --rpc-url "$RPC_URL" --private-key "$PRIVATE_KEY" --broadcast \
-  --constructor-args "$DAI" "$DEPLOYER"
-export VAULT=<printed address>
+  --constructor-args "$VAULT_IMPL" \
+  "$(cast calldata "initialize(address,address)" "$DAI" "$DEPLOYER")"
+export VAULT=<printed ERC1967Proxy address>
 
 forge create src/NdiFiLending.sol:NdiFiLending \
+  --rpc-url "$RPC_URL" --private-key "$PRIVATE_KEY" --broadcast
+export LENDING_IMPL=<printed implementation address>
+
+forge create lib/openzeppelin-contracts/contracts/proxy/ERC1967/ERC1967Proxy.sol:ERC1967Proxy \
   --rpc-url "$RPC_URL" --private-key "$PRIVATE_KEY" --broadcast \
-  --constructor-args "$DAI" "$VAULT" "$DAI_USD"
-export LENDING=<printed address>
+  --constructor-args "$LENDING_IMPL" \
+  "$(cast calldata "initializeProxy(address,address,address,address)" "$DAI" "$VAULT" "$DAI_USD" "$DEPLOYER")"
+export LENDING=<printed ERC1967Proxy address>
 
 # collateralFactor=75%, liquidationThreshold=85%,
 # originationFee=100 bps (1%), liquidationPenalty=500 bps (5%)

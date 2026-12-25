@@ -57,10 +57,11 @@ feed only after all positions using it are closed (known issue, see
 
 ### 2.2 Lending-token feed
 
-The lending token's feed is set once in the constructor and is immutable:
+The lending token's feed is set once by the proxy initializer and has no setter (changing it requires a
+contract upgrade):
 
 ```solidity
-constructor(IERC20 _lendingToken, NdiFiVault _vault, AggregatorV3Interface _lendingTokenPriceFeed)
+function initializeProxy(IERC20 _lendingToken, NdiFiVault _vault, address _lendingTokenPriceFeed, address initialOwner)
 ```
 
 ### 2.3 Read path

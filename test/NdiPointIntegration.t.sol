@@ -144,7 +144,9 @@ contract NdiPointIntegrationTest is Test {
         vm.prank(alice);
         integration.lend(lendAmount);
 
-        assertEq(ndiPoint.balanceOf(alice) - balanceBefore, expectedReward, "Lending reward should follow contract formula");
+        assertEq(
+            ndiPoint.balanceOf(alice) - balanceBefore, expectedReward, "Lending reward should follow contract formula"
+        );
         assertEq(integration.lentAmount(alice), lendAmount);
     }
 
@@ -159,7 +161,9 @@ contract NdiPointIntegrationTest is Test {
         vm.prank(alice);
         integration.borrow(borrowAmount);
 
-        assertEq(ndiPoint.balanceOf(alice) - balanceBefore, expectedReward, "Borrowing reward should follow contract formula");
+        assertEq(
+            ndiPoint.balanceOf(alice) - balanceBefore, expectedReward, "Borrowing reward should follow contract formula"
+        );
         assertEq(integration.borrowedAmount(alice), borrowAmount);
     }
 

@@ -52,12 +52,13 @@ NdiStaking is a simple, single‑position staking contract that accepts a stake 
 
 ```
 NdiStaking
-├── Ownable (admin controls)
-├── ReentrancyGuard (reentrancy protection)
+├── UUPSUpgradeable (owner-only upgrades, behind an ERC-1967 proxy)
+├── OwnableUpgradeable (admin controls)
+├── ReentrancyGuardUpgradeable (reentrancy protection)
 ├── SafeERC20 (safe token ops)
-├── IERC20 stakeToken (immutable)
-├── IERC20 rewardToken (immutable)
-└── IERC4626 vault (immutable, must match stakeToken as asset)
+├── IERC20 stakeToken (set once)
+├── IERC20 rewardToken (set once)
+└── IERC4626 vault (set once, must match stakeToken as asset)
 ```
 
 ---
@@ -68,7 +69,7 @@ NdiStaking
 
 * `stake(uint256 amount)`
 
-  * Requirements: `minStake ≤ amount ≤ maxStake`, user has no active stake, `vault.asset() == stakeToken` (enforced in constructor).
+  * Requirements: `minStake ≤ amount ≤ maxStake`, user has no active stake, `vault.asset() == stakeToken` (enforced in `initialize`).
   * Effects: pulls `stakeToken` from user, approves & deposits into `vault`, records `StakeInfo`, updates `totalStaked`.
   * Emits: `Staked(user, amount)`.
 
@@ -108,7 +109,7 @@ NdiStaking
 
   * Returns the current surplus of vault assets above total principal (`totalStaked`).
 
-* Public state: `stakes(user)`, `withdrawalRequests(user)`, `totalStaked`, constructor immutables.
+* Public state: `stakes(user)`, `withdrawalRequests(user)`, `totalStaked`, initializer parameters.
 
 ---
 
@@ -158,7 +159,7 @@ const hasReq = (await staking.withdrawalRequests(user)).exists;
 * Deployed ERC4626 vault whose `asset()` equals the stake token
 * Treasury balance of `rewardToken` to pre‑fund rewards
 
-### Constructor Parameters
+### Initializer Parameters
 
 ```
 (stakeToken, rewardToken, vault, initialOwner,
@@ -171,11 +172,9 @@ const hasReq = (await staking.withdrawalRequests(user)).exists;
 export RPC_URL=your_rpc
 export PRIVATE_KEY=your_pk
 
-forge create src/NdiStaking.sol:NdiStaking \
-  --rpc-url $RPC_URL --private-key $PRIVATE_KEY \
-  --constructor-args \
-  0xStakeToken 0xRewardToken 0xVault 0xOwner \
-  10 1e18 10000e18 30 days
+# Deploys the vault, lending and staking proxies. See the script for the
+# required environment variables.
+forge script script/Deploy.s.sol --rpc-url $RPC_URL --broadcast
 ```
 
 ---
@@ -235,7 +234,7 @@ Users cannot top‑up or partially withdraw. Consider enabling multiple position
 
 ## Gas Optimization Notes
 
-* Immutable references (`stakeToken`, `rewardToken`, `vault`, APY/limits) reduce storage reads.
+* `stakeToken`, `rewardToken`, `vault` and the APY/limits live in proxy storage, because immutables are not upgrade-safe.
 * Single storage slot per user simplifies accounting.
 * Consider caching `block.timestamp` and local variables in hot paths.
 * If enabling multiple stakes, batch events and minimize SSTORE operations.

@@ -44,8 +44,13 @@ contract NdiPointHandler is Test {
         address to = actors[actorSeed % actors.length];
         amount = bound(amount, 1, 1_000_000 ether);
 
+        address[] memory recipients = new address[](1);
+        recipients[0] = to;
+        uint256[] memory amounts = new uint256[](1);
+        amounts[0] = amount;
+
         vm.prank(owner);
-        try ndiPoint.distributeRewards(to, amount) {
+        try ndiPoint.distributeRewards(recipients, amounts, "invariant") {
             distributeRewardsCalls++;
         } catch {}
     }
@@ -81,10 +86,6 @@ contract NdiPointInvariantTest is StdInvariant, Test {
 
     /// @notice Invariant: totalSupply never exceeds maxSupply.
     function invariant_totalSupplyNeverExceedsMaxSupply() public view {
-        assertLe(
-            ndiPoint.totalSupply(),
-            ndiPoint.maxSupply(),
-            "totalSupply exceeds maxSupply"
-        );
+        assertLe(ndiPoint.totalSupply(), ndiPoint.maxSupply(), "totalSupply exceeds maxSupply");
     }
 }

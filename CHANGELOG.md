@@ -9,11 +9,18 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Version
 ## [Unreleased]
 
 ### Added
+- `NdiFiVault`, `NdiFiLending` and `NdiStaking` are UUPS-upgradeable behind ERC-1967 proxies, with owner-only upgrades, storage gaps and upgrade-path tests — closes #65
+- Reentrancy audit (`docs/REENTRANCY_AUDIT.md`) and regression tests with a malicious receiver — closes #66
 - NdiFiVault: `Deposited(address indexed caller, address indexed receiver, uint256 amount)`, `Redeemed(address indexed caller, address indexed receiver, uint256 shares)`, and `Minted(address indexed caller, address indexed receiver, uint256 shares)` events now carry caller/receiver as indexed topics so logs can be filtered by user — closes #396
 - NdiFiStaking: `ProfitsSkimmed` event now indexes the `to` recipient — closes #397
 - NdiPoint: Foundry invariant test suite (`NdiPointSupplyCapInvariantTest`) asserting `totalSupply` never exceeds `maxSupply` across bounded `mint`, `distributeRewards`, and `burn` sequences — closes #398
 
 ### Changed
+- **Breaking (deployment):** the three core contracts are initialized through a proxy (`initialize` / `NdiFiLending.initializeProxy`) instead of a constructor (#65)
+- `NdiFiVault`: all asset-moving functions are `nonReentrant`; `NdiFiLending.emergencyWithdraw` too (#66)
+- `NdiStaking`: `stake` and `claimRewards` update state before external calls (#66)
+- `NdiFiLending`: removed the duplicate ownership functions `acceptOwnership` and `revokeOwnershipProposal`, which never compiled; use `acceptOwner` and `revokePendingOwner`
+- Solidity optimizer enabled (200 runs); unoptimized `NdiFiLending` exceeds the 24,576-byte contract size limit
 - NdiFiVault: all custom errors and events renamed to PascalCase (`UnderMaintenance`, `StakingCapExceeded`, `OnlyOwnerAction`, `InvalidAddress`, `InvalidDepositAmount`, `InvalidWithdrawAmount`, `InvalidAmount`, `UnauthorizedCaller`, `WithdrawSuccessful`, `Deposited`, `Redeemed`, `Minted`) — **ABI-breaking change** — closes #395
 
 ---

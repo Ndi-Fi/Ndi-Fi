@@ -3,6 +3,8 @@ pragma solidity ^0.8.20;
 
 import {Test, console} from "forge-std/Test.sol";
 import {NdiFiVault} from "../src/NdiFiVault.sol";
+import {ProxyDeployer} from "./utils/ProxyDeployer.sol";
+import {ERC1967Proxy} from "lib/openzeppelin-contracts/contracts/proxy/ERC1967/ERC1967Proxy.sol";
 import {ERC20} from "lib/openzeppelin-contracts/contracts/token/ERC20/ERC20.sol";
 import {Ownable} from "lib/openzeppelin-contracts/contracts/access/Ownable.sol";
 import {Ownable2Step} from "lib/openzeppelin-contracts/contracts/access/Ownable2Step.sol";
@@ -32,7 +34,7 @@ contract NdiFiVaultTest is Test {
         attacker = address(0xdeadbeef);
 
         mockDai = new MockERC20();
-        vault = new NdiFiVault(address(mockDai), admin);
+        vault = ProxyDeployer.deployVault(address(mockDai), admin);
         mockDai.mint(user, 1000 * 1e18);
         mockDai.mint(address(this), 1000 * 1e18);
     }
@@ -312,11 +314,12 @@ contract NdiFiVaultTest is Test {
     }
 
     // ----------------------------------
-    // Misc: Can't set zero DAI address at construction
+    // Misc: Can't set zero DAI address at initialization
     // ----------------------------------
     function testRevert_ZeroAssetOnDeploy() public {
+        address implementation = address(new NdiFiVault());
         vm.expectRevert(NdiFiVault.InvalidAddress.selector);
-        new NdiFiVault(address(0), admin);
+        new ERC1967Proxy(implementation, abi.encodeCall(NdiFiVault.initialize, (address(0), admin)));
     }
 
     // ----------------------------------
@@ -352,7 +355,7 @@ contract NdiFiVaultTest is Test {
         uint256 shares = vault.deposit(amount, user);
 
         vm.expectEmit(true, true, false, true, address(vault));
-        emit NdiFiVault.Redeemed(user, user, shares, amount);
+        emit NdiFiVault.Redeemed(user, user, shares);
         vault.redeem(shares, user, user);
         vm.stopPrank();
     }
@@ -365,7 +368,7 @@ contract NdiFiVaultTest is Test {
         uint256 shares = vault.deposit(amount, user);
 
         vm.expectEmit(true, true, false, true, address(vault));
-        emit NdiFiVault.Redeemed(user, receiver, shares, amount);
+        emit NdiFiVault.Redeemed(user, receiver, shares);
         vault.redeem(shares, receiver, user);
         vm.stopPrank();
     }
@@ -549,8 +552,9 @@ contract NdiFiVaultHandler is Test {
         if (amount == 0) return;
 
         vm.prank(actor);
-        try vault.deposit(amount, actor) {
+        try vault.deposit(amount, actor) returns (uint256 shares) {
             ghostTotalDeposited += amount;
+            ghostTotalMinted += shares;
         } catch {}
     }
 
@@ -563,8 +567,9 @@ contract NdiFiVaultHandler is Test {
         if (amount > maxW) amount = maxW;
 
         vm.prank(actor);
-        try vault.withdraw(amount, actor, actor) {
+        try vault.withdraw(amount, actor, actor) returns (uint256 shares) {
             ghostTotalWithdrawn += amount;
+            ghostTotalRedeemed += shares;
         } catch {}
     }
 
@@ -584,8 +589,9 @@ contract NdiFiVaultHandler is Test {
         if (total + previewAssets > cap) return;
 
         vm.prank(actor);
-        try vault.mint(shares, actor) {
+        try vault.mint(shares, actor) returns (uint256 assets) {
             ghostTotalMinted += shares;
+            ghostTotalDeposited += assets;
         } catch {}
     }
 
@@ -598,8 +604,9 @@ contract NdiFiVaultHandler is Test {
         if (shares > maxR) shares = maxR;
 
         vm.prank(actor);
-        try vault.redeem(shares, actor, actor) {
+        try vault.redeem(shares, actor, actor) returns (uint256 assets) {
             ghostTotalRedeemed += shares;
+            ghostTotalWithdrawn += assets;
         } catch {}
     }
 
@@ -637,7 +644,7 @@ contract NdiFiVaultInvariantTest is Test {
     function setUp() public {
         admin = address(this);
         asset = new MockERC20();
-        vault = new NdiFiVault(address(asset), admin);
+        vault = ProxyDeployer.deployVault(address(asset), admin);
         handler = new NdiFiVaultHandler(vault, asset);
 
         // Only the handler may drive the vault during invariant runs.

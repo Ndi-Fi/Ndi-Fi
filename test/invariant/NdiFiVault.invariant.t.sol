@@ -7,6 +7,7 @@ pragma solidity ^0.8.20;
 import {Test} from "forge-std/Test.sol";
 import {StdInvariant} from "forge-std/StdInvariant.sol";
 import {NdiFiVault} from "../../src/NdiFiVault.sol";
+import {ProxyDeployer} from "../utils/ProxyDeployer.sol";
 import {ERC20} from "lib/openzeppelin-contracts/contracts/token/ERC20/ERC20.sol";
 
 /// @dev Minimal mintable ERC-20 used as the vault's underlying asset.
@@ -140,7 +141,7 @@ contract NdiFiVaultInvariantTest is StdInvariant, Test {
     function setUp() public {
         owner = address(this);
         asset = new MockAsset();
-        vault = new NdiFiVault(address(asset), owner);
+        vault = ProxyDeployer.deployVault(address(asset), owner);
 
         handler = new VaultHandler(vault, asset, owner);
 
@@ -152,22 +153,14 @@ contract NdiFiVaultInvariantTest is StdInvariant, Test {
     // Invariant I1: vault's underlying balance == totalAssets()
     // -----------------------------------------------------------------------
     function invariant_total_assets_equals_underlying_balance() public view {
-        assertEq(
-            vault.totalAssets(),
-            asset.balanceOf(address(vault)),
-            "I1: totalAssets != underlying balance"
-        );
+        assertEq(vault.totalAssets(), asset.balanceOf(address(vault)), "I1: totalAssets != underlying balance");
     }
 
     // -----------------------------------------------------------------------
     // Invariant I2: totalAssets() <= stakingCap
     // -----------------------------------------------------------------------
     function invariant_total_assets_lte_cap() public view {
-        assertLe(
-            vault.totalAssets(),
-            vault.stakingCap(),
-            "I2: totalAssets exceeded stakingCap"
-        );
+        assertLe(vault.totalAssets(), vault.stakingCap(), "I2: totalAssets exceeded stakingCap");
     }
 
     // -----------------------------------------------------------------------

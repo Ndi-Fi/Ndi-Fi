@@ -93,9 +93,11 @@ before mainnet launch. See
 
 ### Upgradeability risk
 
-Core contracts in Phase 1 are **not upgradeable**. Security fixes require
-deploying new contracts and migrating funds, each of which carries its own
-operational risk. See [Upgradeability doc](UPGRADEABILITY.md).
+The vault, lending and staking contracts are **upgradeable by their owner**.
+Whoever controls the owner key can replace the contract logic, including the
+logic that holds user funds. Until ownership moves to a multisig behind a
+timelock, upgrades take effect immediately and without notice.
+See [Upgradeability doc](UPGRADEABILITY.md).
 
 ### Admin key risk
 

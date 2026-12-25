@@ -234,10 +234,10 @@ introduce per-user share accounting.
 
 ### Re-entrancy surface
 
-`NdiFiLending.takeLoan` calls `vault.withdrawForLoan` after updating state.
-`NdiFiVault.withdrawForLoan` calls `IERC20.transfer`. The `nonReentrant` guard
-on `takeLoan` protects the lending contract, but the vault itself has no
-re-entrancy guard. Keep this in mind when modifying either contract.
+Every asset-moving function in the vault, lending and staking contracts is
+`nonReentrant`. Each contract has its own lock, so a callback can still reach a
+different contract. See [`REENTRANCY_AUDIT.md`](REENTRANCY_AUDIT.md) before
+modifying any of these paths.
 
 ### Gas costs and unbounded loops
 
