@@ -263,6 +263,7 @@ All services share environment variables via `.env` file. See `.env.example` for
 | [`docs/LOCAL_STACK.md`](docs/LOCAL_STACK.md) | Running the full local stack: anvil (EVM), Stellar/Soroban tests, frontend demo, web UI — ports, env vars, `dev-local.sh` script, and cross-stack troubleshooting |
 | [`docs/ONBOARDING.md`](docs/ONBOARDING.md) | Contributor onboarding guide: step-by-step setup, starter task progression ladder, curated good first issues, Wave template guide, mentorship SLA |
 | [`docs/ORACLE.md`](docs/ORACLE.md) | Price feed / oracle configuration: Chainlink feeds per collateral, staleness/deviation/fallback status, and how to add a new collateral feed |
+| [`docs/REENTRANCY_AUDIT.md`](docs/REENTRANCY_AUDIT.md) | Reentrancy review of every asset-moving Solidity function, with residual risks |
 | [`docs/UPGRADEABILITY.md`](docs/UPGRADEABILITY.md) | Upgradeability and admin model across the Solidity and Stellar contracts, governance roadmap, upgrade verification, key management |
 | [`docs/VAULT_ERC4626.md`](docs/VAULT_ERC4626.md) | NdiFiVault ERC-4626 conformance, deviations, fees/rounding, slippage limits, property tests, asset recovery |
 | [`docs/AUDIT_READINESS.md`](docs/AUDIT_READINESS.md) | Repeatable audit-readiness checklist: tests, invariants, static analysis, known issues, auditor scope template |

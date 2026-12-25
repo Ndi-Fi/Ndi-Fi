@@ -256,10 +256,9 @@ audit. See [`AUDIT_READINESS.md`](AUDIT_READINESS.md) §6.
 
 ## 8. Upgradeability
 
-No proxy pattern is currently used. All contracts are deployed as immutable
-implementations. Admin functions (pause, cap changes, parameter updates) provide
-operational flexibility without upgradeability. The governance roadmap targets
-a transparent proxy or UUPS pattern for a future release.
+`NdiFiVault`, `NdiFiLending` and `NdiStaking` are UUPS-upgradeable and deployed
+behind ERC-1967 proxies. Upgrades are restricted to the contract owner. `NdiPoint`
+is not upgradeable.
 
 See [`UPGRADEABILITY.md`](UPGRADEABILITY.md) for the full upgrade plan, key
 management guidance, and per-contract admin power matrix.

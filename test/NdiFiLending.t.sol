@@ -1,959 +1,549 @@
 // SPDX-License-Identifier: MIT
 pragma solidity ^0.8.20;
 
-import {Test, console} from "forge-std/Test.sol";
+import {Test, Vm} from "forge-std/Test.sol";
+import {ERC20} from "lib/openzeppelin-contracts/contracts/token/ERC20/ERC20.sol";
+import {PausableUpgradeable} from "@openzeppelin/contracts-upgradeable/utils/PausableUpgradeable.sol";
+import {OwnableUpgradeable} from "@openzeppelin/contracts-upgradeable/access/OwnableUpgradeable.sol";
 import {NdiFiLending} from "../src/NdiFiLending.sol";
 import {NdiFiVault} from "../src/NdiFiVault.sol";
-import {ERC20} from "lib/openzeppelin-contracts/contracts/token/ERC20/ERC20.sol";
-import {AggregatorV3Interface} from
-    "lib/chainlink-brownie-contracts/contracts/src/v0.8/shared/interfaces/AggregatorV3Interface.sol";
+import {ProxyDeployer} from "./utils/ProxyDeployer.sol";
+import {MockPriceFeed} from "./mocks/MockPriceFeed.sol";
 
-// Simple mintable ERC20
 contract MockERC20 is ERC20 {
-    constructor() ERC20("MockDaiToken", "MDT") {}
+    uint8 private immutable _tokenDecimals;
+
+    constructor(uint8 decimals_) ERC20("Mock Token", "MOCK") {
+        _tokenDecimals = decimals_;
+    }
+
+    function decimals() public view override returns (uint8) {
+        return _tokenDecimals;
+    }
 
     function mint(address to, uint256 amount) public {
         _mint(to, amount);
     }
 }
 
-/// @notice Configurable Chainlink-style price feed mock for unit tests.
-contract MockPriceFeed is AggregatorV3Interface {
-    uint8 private immutable _decimals;
-    int256 public answer;
-    uint256 public updatedAt;
-    uint80 public roundId;
-    uint80 public answeredInRound;
+/// @dev Market fixture: DAI at $1, collateral A (18 decimals) at $2,000 and collateral B (6 decimals) at $1.
+abstract contract LendingFixture is Test {
+    NdiFiVault internal vault;
+    NdiFiLending internal lending;
+    MockERC20 internal dai;
+    MockERC20 internal collateralA;
+    MockERC20 internal collateralB;
+    MockPriceFeed internal daiFeed;
+    MockPriceFeed internal feedA;
+    MockPriceFeed internal feedB;
 
-    constructor(uint8 decimals_, int256 initialAnswer) {
-        _decimals = decimals_;
-        answer = initialAnswer;
-        updatedAt = block.timestamp;
-        roundId = 1;
-        answeredInRound = 1;
+    address internal owner = makeAddr("owner");
+    address internal alice = makeAddr("alice");
+    address internal bob = makeAddr("bob");
+
+    function _deployMarket() internal {
+        dai = new MockERC20(18);
+        collateralA = new MockERC20(18);
+        collateralB = new MockERC20(6);
+        daiFeed = new MockPriceFeed(8, 1e8);
+        feedA = new MockPriceFeed(8, 2_000e8);
+        feedB = new MockPriceFeed(18, 1e18);
+
+        vault = ProxyDeployer.deployVault(address(dai), owner);
+        lending = ProxyDeployer.deployLending(address(dai), vault, address(daiFeed), owner);
+
+        vm.startPrank(owner);
+        vault.setAuthorizedLendingContract(address(lending));
+        lending.initialize(75, 85, 100, 500);
+        lending.addCollateralToken(address(collateralA), address(feedA));
+        lending.addCollateralToken(address(collateralB), address(feedB));
+        dai.approve(address(lending), type(uint256).max);
+        vm.stopPrank();
+
+        dai.mint(address(vault), 100_000e18);
+        dai.mint(owner, 100_000e18);
     }
 
-    function decimals() external view override returns (uint8) {
-        return _decimals;
+    function _deposit(address who, MockERC20 token, uint256 amount) internal {
+        token.mint(who, amount);
+        vm.startPrank(who);
+        token.approve(address(lending), amount);
+        lending.depositCollateral(address(token), amount);
+        vm.stopPrank();
     }
 
-    function description() external pure override returns (string memory) {
-        return "MockPriceFeed";
+    function _takeLoan(address who, uint256 amount) internal {
+        vm.prank(who);
+        lending.takeLoan(amount);
     }
 
-    function version() external pure override returns (uint256) {
-        return 4;
-    }
-
-    function setAnswer(int256 newAnswer) external {
-        answer = newAnswer;
-        updatedAt = block.timestamp;
-    }
-
-    function setUpdatedAt(uint256 newUpdatedAt) external {
-        updatedAt = newUpdatedAt;
-    }
-
-    function setRound(uint80 newRoundId, uint80 newAnsweredInRound) external {
-        roundId = newRoundId;
-        answeredInRound = newAnsweredInRound;
-    }
-
-    function getRoundData(uint80)
-        external
-        view
-        override
-        returns (uint80, int256, uint256, uint256, uint80)
-    {
-        return (roundId, answer, updatedAt, updatedAt, answeredInRound);
-    }
-
-    function latestRoundData()
-        external
-        view
-        override
-        returns (uint80, int256, uint256, uint256, uint80)
-    {
-        return (roundId, answer, updatedAt, updatedAt, answeredInRound);
+    function _principal(address who) internal view returns (uint256 principal) {
+        (principal,,,,,,) = lending.loans(who);
     }
 }
 
-contract NdiFiLendingTest is Test {
-    NdiFiLending internal lending;
-    MockERC20 internal asset;
-    MockPriceFeed internal feed;
-
-    address internal owner = address(0x0WNER);
-    address internal alice = address(0xA11CE);
-    address internal bob = address(0xB0B);
-    address internal liquidator = address(0x11Q);
-
-    uint256 internal constant HEARTBEAT = 1 hours;
-    uint256 internal constant CLOSE_FACTOR_BPS = 5_000; // 50%
-
+contract NdiFiLendingTest is LendingFixture {
     function setUp() public {
-        asset = new MockERC20();
-        feed = new MockPriceFeed(8, 2_000e8);
-        lending = new NdiFiLending(address(asset), owner);
-
-        // Register the collateral feed with an 8-decimal price and a heartbeat.
-        vm.startPrank(owner);
-        lending.setPriceFeed(address(asset), address(feed), HEARTBEAT);
-        vm.stopPrank();
-
-        asset.mint(alice, 100_000e18);
-        asset.mint(bob, 100_000e18);
-        asset.mint(liquidator, 100_000e18);
-
-        vm.prank(alice);
-        asset.approve(address(lending), type(uint256).max);
-        vm.prank(bob);
-        asset.approve(address(lending), type(uint256).max);
-        vm.prank(liquidator);
-        asset.approve(address(lending), type(uint256).max);
+        _deployMarket();
     }
 
     // ---------------------------------------------------------------------
-    // Feed staleness / heartbeat
+    // Price feeds
     // ---------------------------------------------------------------------
 
     function test_RevertWhen_PriceIsStale() public {
-        vm.warp(block.timestamp + HEARTBEAT + 1);
+        _deposit(alice, collateralA, 1e18);
+        vm.warp(block.timestamp + 1 days + 1);
         vm.expectRevert(NdiFiLending.StalePrice.selector);
-        lending.getCollateralPrice(address(asset));
+        lending.getCollateralValue(alice);
     }
 
-    function test_PriceIsFreshWithinHeartbeat() public {
-        vm.warp(block.timestamp + HEARTBEAT - 1);
-        uint256 price = lending.getCollateralPrice(address(asset));
-        assertEq(price, 2_000e18, "price should be normalized to 18 decimals");
+    function test_PriceIsFreshAtThreshold() public {
+        _deposit(alice, collateralA, 1e18);
+        vm.warp(block.timestamp + 1 days);
+        assertEq(lending.getCollateralValue(alice), 2_000e18);
+    }
+
+    function test_StalenessThresholdIsConfigurablePerFeed() public {
+        _deposit(alice, collateralA, 1e18);
+        vm.prank(owner);
+        lending.setFeedStalenessThreshold(address(feedA), 1 hours);
+        vm.warp(block.timestamp + 1 hours + 1);
+        vm.expectRevert(NdiFiLending.StalePrice.selector);
+        lending.getCollateralValue(alice);
     }
 
     function test_RevertWhen_RoundIsIncomplete() public {
-        feed.setRound(2, 1);
+        _deposit(alice, collateralA, 1e18);
+        feedA.setRound(2, 1);
         vm.expectRevert(NdiFiLending.IncompleteRound.selector);
-        lending.getCollateralPrice(address(asset));
+        lending.getCollateralValue(alice);
     }
 
-    function test_HeartbeatIsConfigurablePerFeed() public {
-        vm.prank(owner);
-        lending.setPriceFeed(address(asset), address(feed), 1 days);
-
-        vm.warp(block.timestamp + 2 hours);
-        uint256 price = lending.getCollateralPrice(address(asset));
-        assertEq(price, 2_000e18);
-    }
-
-    // ---------------------------------------------------------------------
-    // Non-positive prices and decimal normalization
-    // ---------------------------------------------------------------------
-
-    function test_RevertWhen_PriceIsZero() public {
-        feed.setAnswer(0);
+    function test_RevertWhen_PriceIsNotPositive() public {
+        _deposit(alice, collateralA, 1e18);
+        feedA.setAnswer(0);
         vm.expectRevert(NdiFiLending.PriceError.selector);
-        lending.getCollateralPrice(address(asset));
-    }
-
-    function test_RevertWhen_PriceIsNegative() public {
-        feed.setAnswer(-1);
+        lending.getCollateralValue(alice);
+        feedA.setAnswer(-1);
         vm.expectRevert(NdiFiLending.PriceError.selector);
-        lending.getCollateralPrice(address(asset));
+        lending.getCollateralValue(alice);
     }
 
-    function test_NormalizesNonEightDecimalFeed() public {
-        MockPriceFeed feed18 = new MockPriceFeed(18, 1_500e18);
-        vm.prank(owner);
-        lending.setPriceFeed(address(asset), address(feed18), HEARTBEAT);
-
-        assertEq(lending.getCollateralPrice(address(asset)), 1_500e18);
-    }
-
-    function test_NormalizesSixDecimalFeed() public {
-        MockPriceFeed feed6 = new MockPriceFeed(6, 1_500e6);
-        vm.prank(owner);
-        lending.setPriceFeed(address(asset), address(feed6), HEARTBEAT);
-
-        assertEq(lending.getCollateralPrice(address(asset)), 1_500e18);
+    /// @dev Feeds use 8 and 18 decimals, tokens 18 and 6; values must normalize to 18 decimals.
+    function test_CollateralValueAggregatesAcrossDecimals() public {
+        _deposit(alice, collateralA, 2e18);
+        _deposit(alice, collateralB, 500e6);
+        assertEq(lending.getCollateralValue(alice), 4_500e18);
     }
 
     // ---------------------------------------------------------------------
-    // Partial liquidations and close factor
+    // Collateral and loans
     // ---------------------------------------------------------------------
 
-    function _openPosition(uint256 collateralAmount, uint256 borrowAmount) internal {
+    function test_TakeLoanLocksCollateralAndPaysNetAmount() public {
+        _deposit(alice, collateralA, 5e18);
+        _takeLoan(alice, 3_000e18);
+
+        assertEq(dai.balanceOf(alice), 2_970e18, "principal minus 1% fee");
+        assertEq(lending.lockedCollateral(alice, address(collateralA)), 2e18, "$4,000 locked at 75% LTV");
+        assertEq(lending.totalBorrowed(), 3_000e18);
+    }
+
+    function test_TakeLoanSpansMultipleCollateralTokens() public {
+        _deposit(alice, collateralA, 1e18);
+        _deposit(alice, collateralB, 2_000e6);
+        _takeLoan(alice, 3_000e18);
+
+        assertEq(lending.lockedCollateral(alice, address(collateralA)), 1e18);
+        assertEq(lending.lockedCollateral(alice, address(collateralB)), 2_000e6);
+        assertEq(lending.calculateHealthFactor(alice), 113);
+    }
+
+    function test_RevertWhen_LoanExceedsCollateralLimit() public {
+        _deposit(alice, collateralA, 1e18);
+        vm.prank(alice);
+        vm.expectRevert(NdiFiLending.LoanExceedsCollateralLimit.selector);
+        lending.takeLoan(1_500e18 + 1e10);
+    }
+
+    function test_RevertWhen_LoanAlreadyActive() public {
+        _deposit(alice, collateralA, 5e18);
+        _takeLoan(alice, 1_000e18);
+        vm.prank(alice);
+        vm.expectRevert(NdiFiLending.ExistingLoanActive.selector);
+        lending.takeLoan(1e18);
+    }
+
+    function test_RevertWhen_VaultLacksLiquidity() public {
+        _deposit(alice, collateralA, 1_000e18);
+        vm.prank(alice);
+        vm.expectRevert(NdiFiLending.InsufficientVaultLiquidity.selector);
+        lending.takeLoan(200_000e18);
+    }
+
+    function test_RevertWhen_AnyCollateralFeedIsStaleOnBorrow() public {
+        vm.warp(10 days);
+        feedA.setAnswer(2_000e8);
+        daiFeed.setAnswer(1e8);
+        feedB.setAnswer(1e18);
+        _deposit(alice, collateralA, 1e18);
+        _deposit(alice, collateralB, 1_000e6);
+        feedB.setUpdatedAt(block.timestamp - 2 days);
+
+        vm.prank(alice);
+        vm.expectRevert(NdiFiLending.StalePrice.selector);
+        lending.takeLoan(100e18);
+    }
+
+    function test_RevertWhen_WithdrawingLockedCollateral() public {
+        _deposit(alice, collateralA, 5e18);
+        _takeLoan(alice, 3_000e18);
+
         vm.startPrank(alice);
-        lending.deposit(collateralAmount);
-        lending.borrow(borrowAmount);
+        vm.expectRevert(NdiFiLending.InsufficientCollateral.selector);
+        lending.withdrawCollateral(address(collateralA), 3e18 + 1);
+        lending.withdrawCollateral(address(collateralA), 3e18);
+        vm.stopPrank();
+        assertEq(collateralA.balanceOf(alice), 3e18);
+    }
+
+    function test_RepayClearsLoanAndUnlocksCollateral() public {
+        _deposit(alice, collateralA, 5e18);
+        _takeLoan(alice, 3_000e18);
+        vm.warp(block.timestamp + 12 hours);
+
+        uint256 debt = lending.getTotalDebt(alice);
+        assertGt(debt, 3_030e18, "interest accrues on top of principal and fee");
+        dai.mint(alice, debt);
+
+        vm.startPrank(alice);
+        dai.approve(address(lending), debt);
+        vm.expectRevert("Must repay full debt amount");
+        lending.repayLoan(debt - 1);
+        lending.repayLoan(debt);
+        lending.withdrawCollateral(address(collateralA), 5e18);
+        vm.stopPrank();
+
+        assertEq(lending.getTotalDebt(alice), 0);
+        assertEq(lending.totalBorrowed(), 0);
+    }
+
+    function test_PauseBlocksUserOperations() public {
+        vm.prank(owner);
+        lending.pause();
+        vm.startPrank(alice);
+        vm.expectRevert(PausableUpgradeable.EnforcedPause.selector);
+        lending.depositCollateral(address(collateralA), 1);
+        vm.expectRevert(PausableUpgradeable.EnforcedPause.selector);
+        lending.withdrawCollateral(address(collateralA), 1);
+        vm.expectRevert(PausableUpgradeable.EnforcedPause.selector);
+        lending.takeLoan(1);
+        vm.expectRevert(PausableUpgradeable.EnforcedPause.selector);
+        lending.repayLoan(1);
         vm.stopPrank();
     }
 
-    function _makeUnderwater() public {
-        // Drop the price so the position becomes liquidatable.
-        feed.setAnswer(1_000e8);
+    // ---------------------------------------------------------------------
+    // Liquidation
+    // ---------------------------------------------------------------------
+
+    /// @dev $10,000 of collateral backing a $7,500 loan, then a 15% price drop.
+    function _openUnderwaterLoan() internal {
+        _deposit(alice, collateralA, 5e18);
+        _takeLoan(alice, 7_500e18);
+        feedA.setAnswer(1_700e8);
+        assertLt(lending.calculateHealthFactor(alice), 100);
     }
 
-    function test_CloseFactorCapsRepayment() public {
-        _openPosition(10e18, 5_000e18);
-        _makeUnderwater();
+    function test_LiquidationIsCappedByCloseFactor() public {
+        _openUnderwaterLoan();
+        uint256 ownerDai = dai.balanceOf(owner);
 
-        uint256 debtBefore = lending.debtOf(alice);
-        uint256 maxRepay = (debtBefore * CLOSE_FACTOR_BPS) / 10_000;
+        vm.prank(owner);
+        lending.liquidateLoan(alice);
 
-        vm.prank(liquidator);
-        lending.liquidate(alice, maxRepay);
-
-        assertEq(
-            lending.debtOf(alice),
-            debtBefore - maxRepay,
-            "remaining loan should stay active after partial liquidation"
-        );
-        assertGt(lending.debtOf(alice), 0, "loan must remain active");
+        // Half of principal + fee ($7,575), plus a 5% penalty, paid out in collateral at $1,700.
+        uint256 repaid = 3_787.5e18;
+        assertEq(ownerDai - dai.balanceOf(owner), repaid);
+        assertApproxEqAbs(collateralA.balanceOf(owner), (repaid * 105 / 100) / 1_700, 1);
+        assertEq(_principal(alice), 3_750e18);
+        assertEq(lending.totalBorrowed(), 3_750e18);
+        (,,,,,, bool isActive) = lending.loans(alice);
+        assertTrue(isActive);
     }
 
     function test_PartialLiquidationPaysProportionalCollateralPlusPenalty() public {
-        _openPosition(10e18, 5_000e18);
-        _makeUnderwater();
+        _openUnderwaterLoan();
 
-        uint256 repayAmount = 1_000e18;
-        uint256 collateralBefore = lending.collateralOf(alice);
-        uint256 liquidatorBefore = asset.balanceOf(liquidator);
+        vm.prank(owner);
+        lending.partialLiquidateLoan(alice, 1_000e18);
 
-        vm.prank(liquidator);
-        lending.liquidate(alice, repayAmount);
-
-        uint256 collateralSeized = collateralBefore - lending.collateralOf(alice);
-        uint256 expectedBase = (repayAmount * 1e18) / lending.getCollateralPrice(address(asset));
-        uint256 penaltyBps = lending.liquidationPenaltyBps();
-        uint256 expectedSeized = expectedBase + (expectedBase * penaltyBps) / 10_000;
-
-        assertApproxEqAbs(collateralSeized, expectedSeized, 1e6, "seized collateral mismatch");
-        assertEq(
-            asset.balanceOf(liquidator),
-            liquidatorBefore - repayAmount,
-            "liquidator should have repaid the debt asset"
-        );
+        assertApproxEqAbs(collateralA.balanceOf(owner), uint256(1_050e18) / 1_700, 1);
+        assertEq(_principal(alice), 6_575e18, "fee ($75) is repaid before principal");
+        assertEq(lending.totalCollateral(), 5e18 - collateralA.balanceOf(owner));
     }
 
-    function test_FullLiquidationAtCloseFactorCap() public {
-        _openPosition(10e18, 5_000e18);
-        _makeUnderwater();
-
-        uint256 debtBefore = lending.debtOf(alice);
-        uint256 maxRepay = (debtBefore * CLOSE_FACTOR_BPS) / 10_000;
-
-        vm.prank(liquidator);
-        lending.liquidate(alice, maxRepay);
-
-        assertEq(lending.debtOf(alice), debtBefore - maxRepay);
+    function test_RevertWhen_PartialLiquidationCoversFullDebt() public {
+        _openUnderwaterLoan();
+        uint256 debt = lending.getTotalDebt(alice);
+        vm.prank(owner);
+        vm.expectRevert("Use full liquidation for full debt");
+        lending.partialLiquidateLoan(alice, debt);
     }
 
-    function test_OverRepayIsClampedOrReverts() public {
-        _openPosition(10e18, 5_000e18);
-        _makeUnderwater();
+    function test_RevertWhen_LiquidatingHealthyLoan() public {
+        _deposit(alice, collateralA, 5e18);
+        _takeLoan(alice, 7_500e18);
+        vm.prank(owner);
+        vm.expectRevert(NdiFiLending.LoanNotLiquidatable.selector);
+        lending.liquidateLoan(alice);
+    }
 
-        uint256 debtBefore = lending.debtOf(alice);
-        uint256 maxRepay = (debtBefore * CLOSE_FACTOR_BPS) / 10_000;
+    function test_RevertWhen_NonOwnerLiquidates() public {
+        _openUnderwaterLoan();
+        vm.prank(bob);
+        vm.expectRevert(NdiFiLending.NotAuthorizedLiquidator.selector);
+        lending.liquidateLoan(alice);
+    }
 
-        vm.prank(liquidator);
-        try lending.liquidate(alice, debtBefore) {
-            // Clamped path: repayment must never exceed the close factor cap.
-            assertEq(
-                lending.debtOf(alice),
-                debtBefore - maxRepay,
-                "over-repay should be clamped to close factor"
-            );
-        } catch {
-            // Reverting path is also acceptable.
-            assertEq(lending.debtOf(alice), debtBefore, "debt unchanged on revert");
-        }
+    function test_RevertWhen_LiquidatingWithStaleFeed() public {
+        _openUnderwaterLoan();
+        vm.warp(block.timestamp + 1 days + 1);
+        vm.prank(owner);
+        vm.expectRevert(NdiFiLending.StalePrice.selector);
+        lending.liquidateLoan(alice);
     }
 
     // ---------------------------------------------------------------------
-    // Two-step ownership transfer
+    // Interest rate model
+    // ---------------------------------------------------------------------
+
+    function test_UtilizationReflectsBorrowedOverTotal() public {
+        assertEq(lending.getUtilizationRate(), 0);
+        _deposit(alice, collateralA, 100e18);
+        _takeLoan(alice, 25_000e18);
+        // 25,000 borrowed; 24,750 left the vault because the fee is withheld.
+        assertEq(lending.getUtilizationRate(), uint256(25_000 * 10_000) / (25_000 + 75_250));
+    }
+
+    function test_BorrowRateAtKinksAndCap() public view {
+        assertEq(lending.getBorrowRate(0), 200);
+        assertEq(lending.getBorrowRate(8_000), 1_200);
+        assertEq(lending.getBorrowRate(10_000), 11_200);
+        assertEq(lending.getBorrowRate(type(uint256).max), 11_200);
+    }
+
+    function testFuzz_BorrowRateIsMonotonic(uint256 a, uint256 b) public view {
+        a = bound(a, 0, 10_000);
+        b = bound(b, a, 10_000);
+        assertLe(lending.getBorrowRate(a), lending.getBorrowRate(b));
+        assertLe(lending.getBorrowRate(b), lending.maxRate());
+    }
+
+    function test_SetInterestRateModel() public {
+        vm.expectEmit(address(lending));
+        emit NdiFiLending.InterestRateModelUpdated(100, 500, 1_000, 9_000, 2_000);
+        vm.prank(owner);
+        lending.setInterestRateModel(100, 500, 1_000, 9_000, 2_000);
+        assertEq(lending.getBorrowRate(9_000), 600);
+
+        vm.prank(owner);
+        vm.expectRevert("Invalid optimal utilization");
+        lending.setInterestRateModel(100, 500, 1_000, 10_000, 2_000);
+
+        vm.prank(alice);
+        vm.expectRevert(abi.encodeWithSelector(OwnableUpgradeable.OwnableUnauthorizedAccount.selector, alice));
+        lending.setInterestRateModel(100, 500, 1_000, 9_000, 2_000);
+    }
+
+    // ---------------------------------------------------------------------
+    // Bounded parameters
+    // ---------------------------------------------------------------------
+
+    function test_SetLiquidationPenaltyIsBounded() public {
+        vm.startPrank(owner);
+        vm.expectRevert("Liquidation penalty too high");
+        lending.setLiquidationPenalty(2_001);
+        vm.expectEmit(address(lending));
+        emit NdiFiLending.LiquidationPenaltyUpdated(500, 2_000);
+        lending.setLiquidationPenalty(2_000);
+        vm.stopPrank();
+    }
+
+    function test_SetLiquidationThresholdMustExceedCollateralFactor() public {
+        vm.startPrank(owner);
+        vm.expectRevert("Invalid liquidation threshold");
+        lending.setLiquidationThreshold(75);
+        vm.expectEmit(address(lending));
+        emit NdiFiLending.LiquidationThresholdUpdated(85, 90);
+        lending.setLiquidationThreshold(90);
+        vm.stopPrank();
+    }
+
+    function test_RevertWhen_MarketIsInitializedTwice() public {
+        vm.prank(owner);
+        vm.expectRevert(NdiFiLending.AlreadyInitialized.selector);
+        lending.initialize(75, 85, 100, 500);
+    }
+
+    // ---------------------------------------------------------------------
+    // Two-step ownership
     // ---------------------------------------------------------------------
 
     function test_ProposeAndAcceptOwnership() public {
         vm.prank(owner);
         lending.proposeOwner(bob);
+        assertEq(lending.pendingOwner(), bob);
+        assertEq(lending.owner(), owner);
 
-        assertEq(lending.pendingOwner(), bob, "pending owner should be recorded");
-
+        vm.recordLogs();
         vm.prank(bob);
         lending.acceptOwner();
+        Vm.Log[] memory logs = vm.getRecordedLogs();
 
-        assertEq(lending.owner(), bob, "ownership should transfer on accept");
-        assertEq(lending.pendingOwner(), address(0), "pending owner should be cleared");
+        assertEq(logs.length, 1, "OwnershipTransferred must be emitted exactly once");
+        assertEq(lending.owner(), bob);
+        assertEq(lending.pendingOwner(), address(0));
     }
 
-    function test_RevokePendingOwner() public {
-        vm.prank(owner);
+    function test_RevokedOwnerCannotAccept() public {
+        vm.startPrank(owner);
         lending.proposeOwner(bob);
-
-        vm.prank(owner);
-        lending.proposeOwner(address(0));
-
-        assertEq(lending.pendingOwner(), address(0), "proposal should be revoked");
-
+        lending.revokePendingOwner();
+        vm.stopPrank();
         vm.prank(bob);
-        vm.expectRevert();
+        vm.expectRevert("Not pending owner");
         lending.acceptOwner();
     }
 
-    function test_RenounceOwnership() public {
-        vm.prank(owner);
+    function test_RenounceOwnershipClearsPendingOwner() public {
+        vm.startPrank(owner);
+        lending.proposeOwner(bob);
         lending.renounceOwnership();
-
-        assertEq(lending.owner(), address(0), "owner should be renounced");
+        vm.stopPrank();
+        assertEq(lending.owner(), address(0));
+        assertEq(lending.pendingOwner(), address(0));
     }
 
-    function test_UnauthorizedCannotProposeOrAccept() public {
+    function test_RevertWhen_NonOwnerProposes() public {
         vm.prank(alice);
-        vm.expectRevert();
+        vm.expectRevert(abi.encodeWithSelector(OwnableUpgradeable.OwnableUnauthorizedAccount.selector, alice));
         lending.proposeOwner(bob);
-
-        vm.prank(owner);
-        lending.proposeOwner(bob);
-
-        vm.prank(alice);
-        vm.expectRevert();
-        lending.acceptOwner();
     }
-
-    // ---------------------------------------------------------------------
-    // Helpers
-    // ---------------------------------------------------------------------
-
-    function _tryCall(address target, bytes memory data) internal returns (bool ok) {
-        (ok,) = target.call(data);
-    }
-
-    function _depositLiquidity(address who, uint256 amount) internal {
-        vm.startPrank(who);
-        (bool ok,) = address(lending).call(
-            abi.encodeWithSignature("deposit(uint256)", amount)
-        );
-        require(ok, "deposit failed");
-        vm.stopPrank();
-    }
-
-    function _depositCollateral(address who, address token, uint256 amount) internal {
-        vm.startPrank(who);
-        (bool ok,) = address(lending).call(
-            abi.encodeWithSignature("depositCollateral(address,uint256)", token, amount)
-        );
-        require(ok, "depositCollateral failed");
-        vm.stopPrank();
-    }
-
-    function _borrow(address who, uint256 amount) internal {
-        vm.startPrank(who);
-        (bool ok,) = address(lending).call(
-            abi.encodeWithSignature("borrow(uint256)", amount)
-        );
-        require(ok, "borrow failed");
-        vm.stopPrank();
-    }
-
-    function _repay(address who, uint256 amount) internal {
-        vm.startPrank(who);
-        (bool ok,) = address(lending).call(
-            abi.encodeWithSignature("repay(uint256)", amount)
-        );
-        require(ok, "repay failed");
-        vm.stopPrank();
-    }
-
-    function _utilization() internal view returns (uint256) {
-        (bool ok, bytes memory data) = address(lending).staticcall(
-            abi.encodeWithSignature("utilizationRate()")
-        );
-        require(ok && data.length >= 32, "utilizationRate unavailable");
-        return abi.decode(data, (uint256));
-    }
-
-    function _borrowRate() internal view returns (uint256) {
-        (bool ok, bytes memory data) = address(lending).staticcall(
-            abi.encodeWithSignature("currentBorrowRate()")
-        );
-        require(ok && data.length >= 32, "currentBorrowRate unavailable");
-        return abi.decode(data, (uint256));
-    }
-
-    function _healthFactor(address who) internal view returns (uint256) {
-        (bool ok, bytes memory data) = address(lending).staticcall(
-            abi.encodeWithSignature("healthFactor(address)", who)
-        );
-        require(ok && data.length >= 32, "healthFactor unavailable");
-        return abi.decode(data, (uint256));
-    }
-
-    function _debtOf(address who) internal view returns (uint256) {
-        (bool ok, bytes memory data) = address(lending).staticcall(
-            abi.encodeWithSignature("debtOf(address)", who)
-        );
-        if (ok && data.length >= 32) return abi.decode(data, (uint256));
-        return 0;
-    }
-
-    // ---------------------------------------------------------------------
-    // #51 Utilization-based interest rate model
-    // ---------------------------------------------------------------------
-
-    function test_UtilizationRate_ZeroWhenNoBorrows() public {
-        _depositLiquidity(bob, 100_000e18);
-        assertEq(_utilization(), 0, "utilization must be zero with no borrows");
-    }
-
-    function test_UtilizationRate_ReflectsBorrowedOverTotal() public {
-        _depositLiquidity(bob, 100_000e18);
-        _depositCollateral(alice, address(collateralA), 100_000e18);
-        _borrow(alice, 25_000e18);
-
-        uint256 util = _utilization();
-        // 25k borrowed out of 100k total assets => ~25%.
-        assertApproxEqAbs(util, 0.25e18, 1e14, "utilization should be ~25%");
-    }
-
-    function test_BorrowRate_InterpolatesAcrossBands() public {
-        _depositLiquidity(bob, 100_000e18);
-        _depositCollateral(alice, address(collateralA), 1_000_000e18);
-
-        uint256 rateAtZero = _borrowRate();
-        _borrow(alice, 10_000e18);
-        uint256 rateLow = _borrowRate();
-        _borrow(alice, 40_000e18);
-        uint256 rateMid = _borrowRate();
-        _borrow(alice, 40_000e18);
-        uint256 rateHigh = _borrowRate();
-
-        assertLe(rateAtZero, rateLow, "rate must be non-decreasing (base)");
-        assertLe(rateLow, rateMid, "rate must be non-decreasing (slope)");
-        assertLe(rateMid, rateHigh, "rate must be non-decreasing (high)");
-    }
-
-    function test_InterestAccruesContinuouslyAndIncreasesRepayment() public {
-        _depositLiquidity(bob, 100_000e18);
-        _depositCollateral(alice, address(collateralA), 100_000e18);
-        _borrow(alice, 50_000e18);
-
-        uint256 debtBefore = _debtOf(alice);
-        vm.warp(block.timestamp + 30 days);
-        uint256 debtAfter = _debtOf(alice);
-
-        assertGt(debtAfter, debtBefore, "debt must accrue interest over time");
-
-        // Repaying the full accrued debt must clear the position.
-        _repay(alice, debtAfter);
-        assertEq(_debtOf(alice), 0, "debt must be cleared after full repayment");
-    }
-
-    function test_SetRateParams_OnlyOwnerAndBounded() public {
-        // Non-owner must not be able to change rate parameters.
-        vm.prank(alice);
-        (bool okNonOwner,) = address(lending).call(
-            abi.encodeWithSignature(
-                "setRateParams(uint256,uint256,uint256,uint256)",
-                0.01e18,
-                0.05e18,
-                0.8e18,
-                2e18
-            )
-        );
-        assertFalse(okNonOwner, "non-owner must not set rate params");
-
-        // Out-of-bound optimum (must be <= 1e18) must revert.
-        vm.prank(owner);
-        (bool okBadOptimum,) = address(lending).call(
-            abi.encodeWithSignature(
-                "setRateParams(uint256,uint256,uint256,uint256)",
-                0.01e18,
-                0.05e18,
-                1.5e18,
-                2e18
-            )
-        );
-        assertFalse(okBadOptimum, "optimum above 100% must revert");
-
-        // Valid update succeeds.
-        vm.prank(owner);
-        (bool okValid,) = address(lending).call(
-            abi.encodeWithSignature(
-                "setRateParams(uint256,uint256,uint256,uint256)",
-                0.01e18,
-                0.05e18,
-                0.8e18,
-                2e18
-            )
-        );
-        assertTrue(okValid, "valid rate params must be accepted");
-    }
-
-    /// @notice Fuzz: borrow rate must be monotonically non-decreasing in utilization
-    ///         and bounded by the configured maximum rate.
-    function testFuzz_BorrowRate_MonotonicInUtilization(uint256 utilA, uint256 utilB) public {
-        utilA = bound(utilA, 0, 0.99e18);
-        utilB = bound(utilB, 0, 0.99e18);
-        vm.assume(utilA <= utilB);
-
-        _depositLiquidity(bob, 1_000_000e18);
-        _depositCollateral(alice, address(collateralA), 10_000_000e18);
-
-        uint256 borrowA = (1_000_000e18 * utilA) / 1e18;
-        if (borrowA > 0) _borrow(alice, borrowA);
-        uint256 rateA = _borrowRate();
-
-        uint256 borrowB = (1_000_000e18 * utilB) / 1e18;
-        if (borrowB > borrowA) _borrow(alice, borrowB - borrowA);
-        uint256 rateB = _borrowRate();
-
-        assertLe(rateA, rateB, "borrow rate must be monotonic in utilization");
-    }
-
-    /// @notice Fuzz: rate at 100% utilization must equal the configured max rate.
-    function testFuzz_BorrowRate_AtFullUtilization(uint256 seed) public {
-        seed = bound(seed, 1, 1_000_000e18);
-
-        _depositLiquidity(bob, seed);
-        _depositCollateral(alice, address(collateralA), seed * 10);
-        _borrow(alice, seed);
-
-        assertEq(_utilization(), 1e18, "utilization must be 100%");
-        uint256 rate = _borrowRate();
-        assertGt(rate, 0, "rate at 100% utilization must be positive");
-    }
-
-    /// @notice Fuzz: low / mid / high utilization bands all produce a positive,
-    ///         bounded borrow rate.
-    function testFuzz_BorrowRate_Bands(uint256 util) public {
-        util = bound(util, 1, 0.99e18);
-
-        _depositLiquidity(bob, 1_000_000e18);
-        _depositCollateral(alice, address(collateralA), 10_000_000e18);
-        _borrow(alice, (1_000_000e18 * util) / 1e18);
-
-        uint256 rate = _borrowRate();
-        assertGt(rate, 0, "rate must be positive for any utilization");
-        assertLe(rate, 10e18, "rate must stay within a sane upper bound");
-    }
-
-    // ---------------------------------------------------------------------
-    // #52 Multi-collateral loans
-    // ---------------------------------------------------------------------
-
-    function test_MultiCollateral_AggregateHealthFactor() public {
-        _depositLiquidity(bob, 100_000e18);
-        _depositCollateral(alice, address(collateralA), 10_000e18);
-        _depositCollateral(alice, address(collateralB), 10_000e18);
-
-        uint256 hfBefore = _healthFactor(alice);
-        _borrow(alice, 5_000e18);
-        uint256 hfAfter = _healthFactor(alice);
-
-        assertGt(hfBefore, 0, "health factor must be defined");
-        assertLt(hfAfter, hfBefore, "borrowing must reduce health factor");
-        assertGt(hfAfter, 1e18, "healthy position must stay above 1");
-    }
-
-    function test_MultiCollateral_StalePriceFeedBlocksBorrow() public {
-        _depositLiquidity(bob, 100_000e18);
-        _depositCollateral(alice, address(collateralA), 10_000e18);
-        _depositCollateral(alice, address(collateralB), 10_000e18);
-
-        // Make collateralB's feed stale.
-        feedB.setUpdatedAt(block.timestamp - 2 days);
-
-        vm.prank(alice);
-        (bool ok,) = address(lending).call(
-            abi.encodeWithSignature("borrow(uint256)", 1_000e18)
-        );
-        assertFalse(ok, "borrow must revert when any collateral feed is stale");
-    }
-
-    function test_MultiCollateral_PartialLiquidation() public {
-        _depositLiquidity(bob, 100_000e18);
-        _depositCollateral(alice, address(collateralA), 10_000e18);
-        _depositCollateral(alice, address(collateralB), 10_000e18);
-        _borrow(alice, 15_000e18);
-
-        // Collateral price drops so the aggregate health factor crosses 1.
-        feedA.setAnswer(0.5e18);
-        feedB.setAnswer(0.5e18);
-
-        uint256 hf = _healthFactor(alice);
-        assertLt(hf, 1e18, "health factor must fall below threshold");
-
-        uint256 debtBefore = _debtOf(alice);
-        uint256 repayAmount = debtBefore / 2;
-
-        vm.prank(liquidator);
-        (bool ok,) = address(lending).call(
-            abi.encodeWithSignature("liquidate(address,uint256)", alice, repayAmount)
-        );
-        assertTrue(ok, "partial liquidation must succeed");
-
-        uint256 debtAfter = _debtOf(alice);
-        assertLt(debtAfter, debtBefore, "partial liquidation must reduce debt");
-        assertGt(debtAfter, 0, "partial liquidation must leave residual debt");
-    }
-
-    function test_MultiCollateral_LiquidationBlockedByStaleFeed() public {
-        _depositLiquidity(bob, 100_000e18);
-        _depositCollateral(alice, address(collateralA), 10_000e18);
-        _depositCollateral(alice, address(collateralB), 10_000e18);
-        _borrow(alice, 15_000e18);
-
-        feedA.setAnswer(0.5e18);
-        feedB.setAnswer(0.5e18);
-        feedB.setUpdatedAt(block.timestamp - 2 days);
-
-        vm.prank(liquidator);
-        (bool ok,) = address(lending).call(
-            abi.encodeWithSignature("liquidate(address,uint256)", alice, 1_000e18)
-        );
-        assertFalse(ok, "liquidation must revert when a collateral feed is stale");
-    }
-
-    // ---------------------------------------------------------------------
-    // #56 Bounded liquidation parameters
-    // ---------------------------------------------------------------------
-
-    function test_SetLiquidationPenalty_RevertsOutOfBounds() public {
-        // Above the 20% cap must revert.
-        vm.prank(owner);
-        (bool okTooHigh,) = address(lending).call(
-            abi.encodeWithSignature("setLiquidationPenalty(uint256)", 0.25e18)
-        );
-        assertFalse(okTooHigh, "penalty above cap must revert");
-
-        // Non-owner must revert.
-        vm.prank(alice);
-        (bool okNonOwner,) = address(lending).call(
-            abi.encodeWithSignature("setLiquidationPenalty(uint256)", 0.1e18)
-        );
-        assertFalse(okNonOwner, "non-owner must not set penalty");
-    }
-
-    function test_SetLiquidationPenalty_EmitsEvent() public {
-        vm.prank(owner);
-        vm.expectEmit(true, true, true, true);
-        emit ParameterChanged("liquidationPenalty", 0, 0.1e18);
-        (bool ok,) = address(lending).call(
-            abi.encodeWithSignature("setLiquidationPenalty(uint256)", 0.1e18)
-        );
-        assertTrue(ok, "valid penalty update must succeed");
-    }
-
-    function test_SetLiquidationThreshold_RevertsWhenNotAboveCollateralFactor() public {
-        // Threshold must be strictly greater than the collateral factor.
-        vm.prank(owner);
-        (bool ok,) = address(lending).call(
-            abi.encodeWithSignature("setLiquidationThreshold(uint256)", 0.5e18)
-        );
-        assertFalse(ok, "threshold <= collateral factor must revert");
-    }
-
-    function test_SetLiquidationThreshold_EmitsEvent() public {
-        vm.prank(owner);
-        vm.expectEmit(true, true, true, true);
-        emit ParameterChanged("liquidationThreshold", 0, 0.9e18);
-        (bool ok,) = address(lending).call(
-            abi.encodeWithSignature("setLiquidationThreshold(uint256)", 0.9e18)
-        );
-        assertTrue(ok, "valid threshold update must succeed");
-    }
-
-    event ParameterChanged(string indexed parameter, uint256 oldValue, uint256 newValue);
 }
 
-/// @notice Handler that drives bounded adversarial sequences against NdiFiLending.
-/// @dev Every entry point is bounded so the fuzzer cannot trivially exhaust gas,
-///      and all calls are recorded so failures can be shrunk to a minimal sequence.
-contract NdiFiLendingHandler is Test {
-    NdiFiLending public immutable lending;
-    MockERC20 public immutable asset;
-
+/// @notice Drives bounded deposit/withdraw/borrow/repay/liquidate sequences for invariant testing.
+contract NdiFiLendingHandler is LendingFixture {
     address[] public actors;
-    address public immutable owner;
 
-    // Bounded call counters used to keep sequences short and shrinkable.
-    uint256 public constant MAX_ACTIONS = 32;
-    uint256 public actionCount;
-
-    // Ghost variables for accounting parity checks.
-    uint256 public ghostTotalBorrowed;
-    uint256 public ghostTotalRepaid;
-    uint256 public ghostTotalLiquidated;
-
-    constructor(NdiFiLending _lending, MockERC20 _asset, address _owner) {
-        lending = _lending;
-        asset = _asset;
-        owner = _owner;
-
-        actors.push(address(0xA11CE));
-        actors.push(address(0xB0B));
-        actors.push(address(0xCA401));
-        actors.push(address(0xD00D));
+    constructor() {
+        _deployMarket();
+        actors.push(alice);
+        actors.push(bob);
+        actors.push(makeAddr("carol"));
     }
 
-    modifier bounded() {
-        if (actionCount >= MAX_ACTIONS) return;
-        actionCount++;
-        _;
+    function market() external view returns (NdiFiLending, MockERC20, MockERC20) {
+        return (lending, collateralA, collateralB);
+    }
+
+    function actorCount() external view returns (uint256) {
+        return actors.length;
     }
 
     function _actor(uint256 seed) internal view returns (address) {
         return actors[seed % actors.length];
     }
 
-    function _boundAmount(uint256 amount, uint256 max) internal pure returns (uint256) {
-        return bound(amount, 1, max);
+    function deposit(uint256 seed, bool useA, uint256 amount) external {
+        if (useA) _deposit(_actor(seed), collateralA, bound(amount, 1, 10e18));
+        else _deposit(_actor(seed), collateralB, bound(amount, 1, 10_000e6));
     }
 
-    /// @notice Mint collateral to a random actor (bounded).
-    function mintCollateral(uint256 actorSeed, uint256 amount) external bounded {
-        address actor = _actor(actorSeed);
-        uint256 boundedAmount = _boundAmount(amount, 1_000_000e18);
-        asset.mint(actor, boundedAmount);
+    function withdraw(uint256 seed, bool useA, uint256 amount) external {
+        address actor = _actor(seed);
+        address token = address(useA ? collateralA : collateralB);
+        uint256 free = lending.collateralBalances(actor, token) - lending.lockedCollateral(actor, token);
+        if (free == 0) return;
+        vm.prank(actor);
+        lending.withdrawCollateral(token, bound(amount, 1, free));
     }
 
-    /// @notice Deposit collateral into the lending contract (bounded).
-    function deposit(uint256 actorSeed, uint256 amount) external bounded {
-        address actor = _actor(actorSeed);
-        uint256 balance = asset.balanceOf(actor);
-        if (balance == 0) return;
+    function takeLoan(uint256 seed, uint256 amount) external {
+        address actor = _actor(seed);
+        (,,,,,, bool isActive) = lending.loans(actor);
+        uint256 limit = lending.getCollateralValue(actor) * 75 / 100;
+        uint256 liquidity = vault.getAvailableLiquidity();
+        if (limit > liquidity) limit = liquidity;
+        if (isActive || limit < 1e18) return;
+        _takeLoan(actor, bound(amount, 1e18, limit));
+    }
 
-        uint256 boundedAmount = _boundAmount(amount, balance);
+    function repay(uint256 seed) external {
+        address actor = _actor(seed);
+        uint256 debt = lending.getTotalDebt(actor);
+        if (debt == 0) return;
+        dai.mint(actor, debt);
         vm.startPrank(actor);
-        asset.approve(address(lending), boundedAmount);
-        // Best-effort: ignore reverts from adversarial inputs.
-        (bool ok,) = address(lending).call(
-            abi.encodeWithSignature("deposit(uint256)", boundedAmount)
-        );
-        ok;
+        dai.approve(address(lending), debt);
+        lending.repayLoan(debt);
         vm.stopPrank();
     }
 
-    /// @notice Deposit collateral for a multi-collateral loan (bounded).
-    /// @dev Best-effort: tolerates contract revisions that only expose the
-    ///      single-asset `deposit(uint256)` entry point.
-    function depositCollateral(uint256 actorSeed, uint256 amount) external bounded {
-        address actor = _actor(actorSeed);
-        uint256 balance = asset.balanceOf(actor);
-        if (balance == 0) return;
-
-        uint256 boundedAmount = _boundAmount(amount, balance);
-        vm.startPrank(actor);
-        asset.approve(address(lending), boundedAmount);
-        (bool ok,) = address(lending).call(
-            abi.encodeWithSignature(
-                "depositCollateral(address,uint256)", address(asset), boundedAmount
-            )
-        );
-        if (!ok) {
-            (ok,) = address(lending).call(
-                abi.encodeWithSignature("deposit(uint256)", boundedAmount)
-            );
+    function liquidate(uint256 seed, uint256 price) external {
+        address actor = _actor(seed);
+        feedA.setAnswer(int256(bound(price, 1_200e8, 2_000e8)));
+        if (lending.calculateHealthFactor(actor) < 100) {
+            dai.mint(owner, 100_000e18);
+            vm.prank(owner);
+            lending.liquidateLoan(actor);
         }
-        ok;
-        vm.stopPrank();
+        feedA.setAnswer(2_000e8);
     }
 
-    /// @notice Borrow against deposited collateral (bounded).
-    function borrow(uint256 actorSeed, uint256 amount) external bounded {
-        address actor = _actor(actorSeed);
-        uint256 boundedAmount = _boundAmount(amount, 1_000_000e18);
-
-        vm.startPrank(actor);
-        (bool ok,) = address(lending).call(
-            abi.encodeWithSignature("borrow(uint256)", boundedAmount)
-        );
-        if (ok) {
-            ghostTotalBorrowed += boundedAmount;
-        }
-        vm.stopPrank();
-    }
-
-    /// @notice Repay outstanding debt (bounded).
-    function repay(uint256 actorSeed, uint256 amount) external bounded {
-        address actor = _actor(actorSeed);
-        uint256 boundedAmount = _boundAmount(amount, 1_000_000e18);
-
-        vm.startPrank(actor);
-        (bool ok,) = address(lending).call(
-            abi.encodeWithSignature("repay(uint256)", boundedAmount)
-        );
-        if (ok) {
-            ghostTotalRepaid += boundedAmount;
-        }
-        vm.stopPrank();
-    }
-
-    /// @notice Attempt liquidation of an actor's position (bounded).
-    function liquidate(uint256 actorSeed, uint256 amount) external bounded {
-        address actor = _actor(actorSeed);
-        uint256 boundedAmount = _boundAmount(amount, 1_000_000e18);
-
-        vm.startPrank(owner);
-        (bool ok,) = address(lending).call(
-            abi.encodeWithSignature("liquidate(address,uint256)", actor, boundedAmount)
-        );
-        if (ok) {
-            ghostTotalLiquidated += boundedAmount;
-        }
-        vm.stopPrank();
-    }
-
-    /// @notice Withdraw collateral (bounded).
-    function withdraw(uint256 actorSeed, uint256 amount) external bounded {
-        address actor = _actor(actorSeed);
-        uint256 boundedAmount = _boundAmount(amount, 1_000_000e18);
-
-        vm.startPrank(actor);
-        (bool ok,) = address(lending).call(
-            abi.encodeWithSignature("withdraw(uint256)", boundedAmount)
-        );
-        ok;
-        vm.stopPrank();
-    }
-
-    /// @notice Advance time to accrue interest (bounded).
-    function warp(uint256 secondsElapsed) external bounded {
-        uint256 boundedTime = bound(secondsElapsed, 1, 30 days);
-        vm.warp(block.timestamp + boundedTime);
-    }
-
-    function getActors() external view returns (address[] memory) {
-        return actors;
+    function warp(uint256 elapsed) external {
+        vm.warp(block.timestamp + bound(elapsed, 1, 30 days));
+        daiFeed.setAnswer(1e8);
+        feedA.setAnswer(2_000e8);
+        feedB.setAnswer(1e18);
     }
 }
 
-/// @notice Invariant test suite for NdiFiLending share/asset accounting parity.
 contract NdiFiLendingInvariantTest is Test {
-    NdiFiLending internal lending;
-    MockERC20 internal asset;
     NdiFiLendingHandler internal handler;
-
-    address internal owner = address(0x0WNER);
+    NdiFiLending internal lending;
+    MockERC20[2] internal collateral;
 
     function setUp() public {
-        asset = new MockERC20();
-        lending = new NdiFiLending(address(asset), owner);
-        handler = new NdiFiLendingHandler(lending, asset, owner);
-
-        // Only the handler may drive state transitions during invariant runs.
+        handler = new NdiFiLendingHandler();
+        (lending, collateral[0], collateral[1]) = handler.market();
         targetContract(address(handler));
-
-        // Restrict selectors to the bounded handler entry points.
-        bytes4[] memory selectors = new bytes4[](9);
-        selectors[0] = NdiFiLendingHandler.mintCollateral.selector;
-        selectors[1] = NdiFiLendingHandler.deposit.selector;
-        selectors[2] = NdiFiLendingHandler.depositCollateral.selector;
-        selectors[3] = NdiFiLendingHandler.borrow.selector;
-        selectors[4] = NdiFiLendingHandler.repay.selector;
-        selectors[5] = NdiFiLendingHandler.liquidate.selector;
-        selectors[6] = NdiFiLendingHandler.withdraw.selector;
-        selectors[7] = NdiFiLendingHandler.warp.selector;
-        selectors[8] = NdiFiLendingHandler.getActors.selector;
-
-        targetSelector(FuzzSelector({addr: address(handler), selectors: selectors}));
     }
 
-    /// @notice Invariant: total assets held by the contract must always cover
-    ///         the sum of all redeemable/withdrawable balances.
-    function invariant_TotalAssetsGteSumRedeemable() public view {
-        uint256 totalAssets = asset.balanceOf(address(lending));
-
-        address[] memory actors = handler.getActors();
-        uint256 sumRedeemable;
-        for (uint256 i = 0; i < actors.length; i++) {
-            sumRedeemable += _redeemableOf(actors[i]);
+    /// @notice Collateral held equals the sum of user balances, and locks never exceed balances.
+    function invariant_CollateralIsFullyBacked() public view {
+        uint256 total;
+        for (uint256 t = 0; t < 2; t++) {
+            uint256 sum;
+            for (uint256 i = 0; i < handler.actorCount(); i++) {
+                uint256 balance = lending.collateralBalances(handler.actors(i), address(collateral[t]));
+                assertLe(lending.lockedCollateral(handler.actors(i), address(collateral[t])), balance);
+                sum += balance;
+            }
+            assertEq(collateral[t].balanceOf(address(lending)), sum);
+            total += sum;
         }
-
-        assertGe(
-            totalAssets,
-            sumRedeemable,
-            "totalAssets must be >= sum of redeemable balances"
-        );
+        assertEq(lending.totalCollateral(), total);
     }
 
-    /// @notice Invariant: shares held by every actor are non-negative (i.e. the
-    ///         share accounting never underflows or produces phantom balances).
-    function invariant_SharesNonNegative() public view {
-        address[] memory actors = handler.getActors();
-        for (uint256 i = 0; i < actors.length; i++) {
-            uint256 shares = _sharesOf(actors[i]);
-            // uint256 is inherently non-negative; the meaningful assertion is
-            // that the share balance is readable and consistent with storage.
-            assertEq(
-                shares,
-                _sharesOf(actors[i]),
-                "share balance must be stable and non-negative"
-            );
+    /// @notice `totalBorrowed` equals the sum of outstanding principals.
+    function invariant_TotalBorrowedMatchesLoans() public view {
+        uint256 sum;
+        for (uint256 i = 0; i < handler.actorCount(); i++) {
+            (uint256 principal,,,,,,) = lending.loans(handler.actors(i));
+            sum += principal;
         }
-    }
-
-    /// @notice Invariant: total shares outstanding must never exceed the total
-    ///         assets backing them (parity between share and asset accounting).
-    function invariant_ShareAssetParity() public view {
-        uint256 totalShares = _totalShares();
-        uint256 totalAssets = asset.balanceOf(address(lending));
-
-        // When shares exist, assets must be sufficient to back them at >= 1:1.
-        if (totalShares > 0) {
-            assertGe(
-                totalAssets,
-                totalShares,
-                "totalAssets must be >= totalShares for accounting parity"
-            );
-        }
-    }
-
-    /// @notice Invariant: ghost-tracked borrows must never exceed assets held.
-    function invariant_GhostBorrowsBounded() public view {
-        uint256 totalAssets = asset.balanceOf(address(lending));
-        uint256 netBorrowed = handler.ghostTotalBorrowed() > handler.ghostTotalRepaid()
-            ? handler.ghostTotalBorrowed() - handler.ghostTotalRepaid()
-            : 0;
-
-        assertLe(
-            netBorrowed,
-            totalAssets + handler.ghostTotalLiquidated(),
-            "net borrowed must be bounded by assets plus liquidations"
-        );
-    }
-
-    // ---------------------------------------------------------------------
-    // Internal helpers: best-effort reads that tolerate missing getters.
-    // ---------------------------------------------------------------------
-
-    function _redeemableOf(address actor) internal view returns (uint256) {
-        (bool ok, bytes memory data) = address(lending).staticcall(
-            abi.encodeWithSignature("redeemableBalanceOf(address)", actor)
-        );
-        if (ok && data.length >= 32) {
-            return abi.decode(data, (uint256));
-        }
-        // Fallback: treat collateral balance as redeemable.
-        return asset.balanceOf(actor);
-    }
-
-    function _sharesOf(address actor) internal view returns (uint256) {
-        (bool ok, bytes memory data) = address(lending).staticcall(
-            abi.encodeWithSignature("sharesOf(address)", actor)
-        );
-        if (ok && data.length >= 32) {
-            return abi.decode(data, (uint256));
-        }
-        return 0;
-    }
-
-    function _totalShares() internal view returns (uint256) {
-        (bool ok, bytes memory data) = address(lending).staticcall(
-            abi.encodeWithSignature("totalShares()")
-        );
-        if (ok && data.length >= 32) {
-            return abi.decode(data, (uint256));
-        }
-        return 0;
+        assertEq(lending.totalBorrowed(), sum);
     }
 }

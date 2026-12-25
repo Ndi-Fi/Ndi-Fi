@@ -156,8 +156,9 @@ contract NdiPointInvariantTest is StdInvariant, Test {
         handler = new NdiPointHandler(token);
 
         // Transfer the initial owner supply to alice so the handler actors can receive it.
+        uint256 initialSupply = token.balanceOf(_owner);
         vm.prank(_owner);
-        token.transfer(alice, token.balanceOf(_owner));
+        token.transfer(alice, initialSupply);
 
         targetContract(address(handler));
     }
@@ -172,15 +173,11 @@ contract NdiPointInvariantTest is StdInvariant, Test {
     // -----------------------------------------------------------------------
     // Invariant I2: sum of actor balances == totalSupply
     // -----------------------------------------------------------------------
-    function invariant_supply_equals_sum_of_balances() public view {
+    function invariant_supply_equals_sum_of_balances() public {
         uint256 sum = token.balanceOf(alice) + token.balanceOf(bob) + token.balanceOf(carol);
         // The handler's minter/distributor/pauser addresses may also hold dust
         // from transferFrom (spender receives tokens). Include all handler addresses.
-        address[3] memory handlerAddrs = [
-            makeAddr("minter"),
-            makeAddr("distributor"),
-            makeAddr("pauser")
-        ];
+        address[3] memory handlerAddrs = [makeAddr("minter"), makeAddr("distributor"), makeAddr("pauser")];
         for (uint256 i = 0; i < handlerAddrs.length; i++) {
             sum += token.balanceOf(handlerAddrs[i]);
         }
@@ -192,9 +189,7 @@ contract NdiPointInvariantTest is StdInvariant, Test {
     // -----------------------------------------------------------------------
     function invariant_remaining_supply_identity() public view {
         assertEq(
-            token.remainingSupply(),
-            token.maxSupply() - token.totalSupply(),
-            "I3: remainingSupply identity broken"
+            token.remainingSupply(), token.maxSupply() - token.totalSupply(), "I3: remainingSupply identity broken"
         );
     }
 }

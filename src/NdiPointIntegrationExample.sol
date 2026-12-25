@@ -180,11 +180,14 @@ contract NdiPointIntegrationExample {
     function _updateRewards(address user) internal {
         if (stakedBalance[user] > 0) {
             uint256 pendingRewards = calculatePendingRewards(user);
+            // Reset the accrual clock before the external call (checks-effects-interactions)
+            lastRewardUpdate[user] = block.timestamp;
             if (pendingRewards > 0) {
                 ndiPoint.distributeReward(user, pendingRewards, "Auto staking rewards");
             }
+        } else {
+            lastRewardUpdate[user] = block.timestamp;
         }
-        lastRewardUpdate[user] = block.timestamp;
     }
 
     /**

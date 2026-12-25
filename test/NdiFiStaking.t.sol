@@ -2,8 +2,9 @@
 pragma solidity ^0.8.20;
 
 import {Test, console} from "forge-std/Test.sol";
-import {NdiStaking, ProfitsSkimmed} from "../src/NdiFiStaking.sol";
+import {NdiStaking} from "../src/NdiFiStaking.sol";
 import {NdiFiVault} from "../src/NdiFiVault.sol";
+import {ProxyDeployer} from "./utils/ProxyDeployer.sol";
 import {ERC20} from "lib/openzeppelin-contracts/contracts/token/ERC20/ERC20.sol";
 
 contract MockERC20 is ERC20 {
@@ -35,11 +36,10 @@ contract NdiFiStakingTest is Test {
         stakeToken = new MockERC20("Stake Token", "ST");
         rewardToken = new MockERC20("Reward Token", "RT");
 
-        vm.prank(owner);
-        vault = new NdiFiVault(address(stakeToken), owner);
+        vault = ProxyDeployer.deployVault(address(stakeToken), owner);
 
         // Deploy staking contract
-        stake = new NdiStaking(
+        stake = ProxyDeployer.deployStaking(
             address(stakeToken), address(rewardToken), address(vault), owner, APY, MIN_STAKE, MAX_STAKE, MIN_DURATION
         );
 
@@ -349,7 +349,7 @@ contract NdiFiStakingTest is Test {
         uint256 expectedProfits = stake.getProfits();
 
         vm.expectEmit(true, false, false, true, address(stake));
-        emit ProfitsSkimmed(owner, expectedProfits);
+        emit NdiStaking.ProfitsSkimmed(owner, expectedProfits);
 
         vm.prank(owner);
         stake.skimProfits(owner);

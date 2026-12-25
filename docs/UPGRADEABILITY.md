@@ -10,32 +10,64 @@ Related docs: [`ORACLE.md`](ORACLE.md) (admin-settable feeds),
 
 ---
 
-## 1. Ethereum (Solidity): status — *no upgradeability in the code*
+## 1. Ethereum (Solidity): UUPS proxies
 
-Honest statement first: **the Solidity contracts are not upgradeable.**
-Despite the root `README.md` mentioning "OpenZeppelin proxy pattern", none of
-the contracts in `src/` use a proxy, `UUPSUpgradeable`, `Initializable` or
-any upgrade mechanism. `openzeppelin-contracts-upgradeable` is vendored in
-`lib/` but imported by nothing. Changing Solidity contract logic today means
-deploying a new contract and migrating state manually.
+`NdiFiVault`, `NdiFiLending` and `NdiStaking` are UUPS-upgradeable
+(OpenZeppelin 5.4). Each is deployed as an implementation plus an
+`ERC1967Proxy`; users and integrations only ever use the proxy address.
+`NdiPoint` is not upgradeable.
 
-What the contracts *do* have is an **admin model**:
+- **Authorization.** `_authorizeUpgrade` is `onlyOwner`. The owner can be an EOA
+  (testnet only), a multisig or a `TimelockController`; the timelock path is
+  covered by tests.
+- **Initialization.** Constructors only call `_disableInitializers()`. State is
+  set through the proxy by `NdiFiVault.initialize`, `NdiStaking.initialize` and
+  `NdiFiLending.initializeProxy`. Pass the call as the proxy's constructor data,
+  as `script/Deploy.s.sol` does, so nobody can front-run it.
+  `NdiFiLending.initialize` is separate: the owner calls it once afterwards to
+  set the market parameters.
+- **Storage.** Each contract's own variables plus its `__gap` take exactly 50
+  slots. OpenZeppelin parents use ERC-7201 namespaced storage and take none.
+  Append new variables directly above `__gap` and shrink it by the slots used.
+  Never reorder, remove or retype existing variables.
+- **Renouncing ownership permanently disables upgrades.**
+- **Existing deployments** of the earlier constructor-based contracts cannot be
+  upgraded in place. Deploy the proxies and migrate.
+
+### 1.0 Upgrade procedure (Solidity)
+
+1. Write the new version. If it needs new state, add a
+   `reinitializer(n)` function.
+2. Run `forge test`; `test/Upgrades.t.sol` shows the upgrade pattern. Compare
+   `forge inspect <Contract> storageLayout` between versions.
+3. Validate with OpenZeppelin's checker:
+
+   ```bash
+   forge clean && forge build --build-info --extra-output storageLayout
+   npx @openzeppelin/upgrades-core validate out/build-info
+   ```
+
+4. Deploy the new implementation. From the owner (or through the timelock), call
+   `upgradeToAndCall(newImplementation, initData)` on the proxy.
+5. Follow the checklist in §3.
+
+The contracts also have an **admin model**:
 
 ### 1.1 Admin surfaces (current)
 
 | Contract | Admin authority | Admin functions | Risk notes |
 |---|---|---|---|
-| `NdiFiVault` | `Ownable` (single EOA) | `pauseVault`, `unpauseVault`, `emergencyWithdraw`, `emergencyRedeem`, `setStakingCap`, `setAuthorizedLendingContract` | `emergencyWithdraw` drains the entire asset balance (parameter bug documented in [`VAULT_ERC4626.md`](VAULT_ERC4626.md) §7) |
-| `NdiFiLending` | `Ownable` | `initialize` (risk params, once), `addCollateralToken`, `removeCollateralToken`, `setCollateralFactor`, `setLiquidationThreshold`, `setOriginationFeeRate`, `setLiquidationPenalty`, `pause`, `unpause`, `emergencyWithdraw` (any token) | `emergencyWithdraw` can take any token including user collateral; collateral removal while positions are open drops their valuation (MIGRATION §4 items 15, 17) |
-| `NdiFiStaking` | `Ownable` | `skimProfits` | the withdrawal bug (MIGRATION §4 item 19) interacts with vault state — must be fixed before any mainnet staking |
+| `NdiFiVault` | `Ownable` (single EOA) | `upgradeToAndCall`, `pauseVault`, `unpauseVault`, `emergencyWithdraw`, `emergencyRedeem`, `setStakingCap`, `setAuthorizedLendingContract` | `emergencyWithdraw` drains the entire asset balance (parameter bug documented in [`VAULT_ERC4626.md`](VAULT_ERC4626.md) §7) |
+| `NdiFiLending` | `Ownable` | `upgradeToAndCall`, `initialize` (risk params, once), `addCollateralToken`, `removeCollateralToken`, `setCollateralFactor`, `setLiquidationThreshold`, `setOriginationFeeRate`, `setLiquidationPenalty`, `pause`, `unpause`, `emergencyWithdraw` (any token) | `emergencyWithdraw` can take any token including user collateral; collateral removal while positions are open drops their valuation (MIGRATION §4 items 15, 17) |
+| `NdiFiStaking` | `Ownable` | `upgradeToAndCall`, `skimProfits` | the withdrawal bug (MIGRATION §4 item 19) interacts with vault state — must be fixed before any mainnet staking |
 | `NdiPoint` | `AccessControl` roles | `mint` (MINTER_ROLE), `distributeReward(s)` (REWARD_DISTRIBUTOR_ROLE), `pause/unpause` (PAUSER_ROLE), `setContractAuthorization`, `recoverTokens` (DEFAULT_ADMIN_ROLE) | roles are granted to the initial owner at construction |
 
 All admin functions are **immediate** (no timelock) and all authorities are
 **single EOAs** at the time of writing.
 
-### 1.2 Roadmap: UUPS + timelock + multisig
+### 1.2 Roadmap: timelock + multisig
 
-The intended target architecture (not yet implemented):
+Items 1 and 2 are implemented; the governance stack (item 3) is not deployed yet:
 
 1. **Proxy pattern.** Wrap the core contracts in an
    [ERC-1967 proxy with UUPS upgrade logic](https://docs.openzeppelin.com/contracts/5.x/api/proxy)
@@ -119,9 +151,9 @@ impl Upgradeable for NdiLending {
       Solidity storage gaps / Soroban `DataKey` enums — **appending** new
       keys, never renumbering).
 - [ ] Testnet upgrade executed with the same procedure and state checks.
-- [ ] (Solidity, once UUPS lands) proxy/implementation addresses recorded;
-      implementation verified on Etherscan/Sourcify; ERC-1967 admin slot
-      confirmed pointing at the multisig/timelock.
+- [ ] (Solidity) proxy/implementation addresses recorded;
+      implementation verified on Etherscan/Sourcify; proxy `owner()`
+      confirmed to be the multisig/timelock.
 - [ ] Post-deploy monitoring wired: admin-action events, pause state, oracle
       health ([`ORACLE.md`](ORACLE.md) §4).
 
@@ -156,8 +188,8 @@ impl Upgradeable for NdiLending {
 
 | Aspect | Ethereum (today) | Ethereum (roadmap) | Stellar (today) |
 |---|---|---|---|
-| Upgrade mechanism | none — redeploy | UUPS behind ERC-1967 proxy | OZ `Upgradeable` (WASM swap in place) |
-| Who upgrades | n/a | multisig via timelock | contract owner |
+| Upgrade mechanism | UUPS behind ERC-1967 proxy | same | OZ `Upgradeable` (WASM swap in place) |
+| Who upgrades | contract owner, immediate | multisig via timelock | contract owner |
 | Parameter changes | owner EOA, immediate | multisig + timelock; pause exempt | owner, immediate |
 | Pause | owner EOA per contract | same, emergency path | owner |
 | Key management | single EOAs | Safe multisig + timelock | Stellar multisig (planned; single key on testnet) |

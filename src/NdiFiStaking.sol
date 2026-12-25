@@ -2,9 +2,9 @@
 pragma solidity ^0.8.20;
 
 import {IERC20} from "lib/openzeppelin-contracts/contracts/token/ERC20/IERC20.sol";
-import {ERC20} from "lib/openzeppelin-contracts/contracts/token/ERC20/ERC20.sol";
-import {Ownable} from "lib/openzeppelin-contracts/contracts/access/Ownable.sol";
-import {ReentrancyGuard} from "lib/openzeppelin-contracts/contracts/utils/ReentrancyGuard.sol";
+import {OwnableUpgradeable} from "@openzeppelin/contracts-upgradeable/access/OwnableUpgradeable.sol";
+import {ReentrancyGuardUpgradeable} from "@openzeppelin/contracts-upgradeable/utils/ReentrancyGuardUpgradeable.sol";
+import {UUPSUpgradeable} from "@openzeppelin/contracts-upgradeable/proxy/utils/UUPSUpgradeable.sol";
 import {SafeERC20} from "lib/openzeppelin-contracts/contracts/token/ERC20/utils/SafeERC20.sol";
 import {IERC4626} from "lib/openzeppelin-contracts/contracts/interfaces/IERC4626.sol";
 
@@ -12,7 +12,8 @@ import {IERC4626} from "lib/openzeppelin-contracts/contracts/interfaces/IERC4626
 /// @notice Staking contract that deposits stake tokens into an ERC-4626 vault and pays rewards in a separate token.
 /// @dev Withdrawals are subject to a `WITHDRAW_WAIT` delay after `requestWithdrawal` is called.
 ///      Ownership transfer follows a two-step propose/accept pattern to prevent accidental mis-transfers.
-contract NdiStaking is Ownable, ReentrancyGuard {
+///      Deployed behind an ERC-1967 proxy; upgrades (UUPS) are restricted to the owner.
+contract NdiStaking is OwnableUpgradeable, ReentrancyGuardUpgradeable, UUPSUpgradeable {
     using SafeERC20 for IERC20;
 
     // -------------------------------------------------------------------------
@@ -53,25 +54,25 @@ contract NdiStaking is Ownable, ReentrancyGuard {
     error InvalidStakeBounds();
 
     /// @notice ERC-20 token accepted as a stake.
-    IERC20 public immutable stakeToken;
+    IERC20 public stakeToken;
 
     /// @notice ERC-20 token used to pay rewards; must support minting or transferring from this contract.
-    IERC20 public immutable rewardToken;
+    IERC20 public rewardToken;
 
     /// @notice ERC-4626 vault that receives staked assets.
-    IERC4626 public immutable vault;
+    IERC4626 public vault;
 
     /// @notice Annual percentage rate used to calculate rewards, expressed as a percentage.
-    uint256 public immutable apy;
+    uint256 public apy;
 
     /// @notice Minimum amount that can be staked.
-    uint256 public immutable minStake;
+    uint256 public minStake;
 
     /// @notice Maximum amount that can be staked.
-    uint256 public immutable maxStake;
+    uint256 public maxStake;
 
     /// @notice Minimum staking duration before rewards can be claimed, in seconds.
-    uint256 public immutable minDuration;
+    uint256 public minDuration;
 
     /// @notice Mandatory waiting period between requesting and executing a withdrawal.
     uint256 public constant WITHDRAW_WAIT = 21 days;
@@ -108,11 +109,6 @@ contract NdiStaking is Ownable, ReentrancyGuard {
     /// @param newOwner Address proposed as the next owner.
     event OwnershipTransferStarted(address indexed previousOwner, address indexed newOwner);
 
-    /// @notice Emitted when ownership is transferred to a new owner.
-    /// @param previousOwner Previous owner.
-    /// @param newOwner New owner.
-    event OwnershipTransferred(address indexed previousOwner, address indexed newOwner);
-
     /// @notice Emitted when an account stakes tokens.
     /// @param user Account that staked.
     /// @param amount Amount of tokens staked.
@@ -139,7 +135,7 @@ contract NdiStaking is Ownable, ReentrancyGuard {
     /// @param amount Amount of underlying assets withdrawn.
     event ProfitsSkimmed(address indexed to, uint256 amount);
 
-    /// @notice Emitted once at deployment with the validated constructor parameters.
+    /// @notice Emitted once per proxy with the validated initializer parameters.
     /// @param stakeToken Address of the staking token.
     /// @param rewardToken Address of the reward token.
     /// @param vault Address of the ERC-4626 vault.
@@ -157,7 +153,13 @@ contract NdiStaking is Ownable, ReentrancyGuard {
         uint256 minDuration
     );
 
-    /// @notice Deploys the staking contract.
+    /// @dev Locks the implementation so that only proxies can be initialized.
+    /// @custom:oz-upgrades-unsafe-allow constructor
+    constructor() {
+        _disableInitializers();
+    }
+
+    /// @notice Initializes the staking proxy.
     /// @param _stakeToken Address of the ERC-20 token accepted as a stake.
     /// @param _rewardToken Address of the ERC-20 token used for rewards.
     /// @param _vault Address of the ERC-4626 vault whose asset must be `_stakeToken`.
@@ -166,7 +168,7 @@ contract NdiStaking is Ownable, ReentrancyGuard {
     /// @param _minStake Minimum stake amount.
     /// @param _maxStake Maximum stake amount.
     /// @param _minDuration Minimum staking duration in seconds.
-    constructor(
+    function initialize(
         address _stakeToken,
         address _rewardToken,
         address _vault,
@@ -175,13 +177,18 @@ contract NdiStaking is Ownable, ReentrancyGuard {
         uint256 _minStake,
         uint256 _maxStake,
         uint256 _minDuration
-    ) Ownable(initialOwner) {
+    ) external initializer {
         require(_stakeToken != address(0) && _rewardToken != address(0) && _vault != address(0), "Zero address");
         require(initialOwner != address(0), "Zero owner");
         require(_apy > 0 && _apy <= 10_000, "APY out of range (1-10000 bps)");
         require(_minStake > 0, "Min stake must be non-zero");
         require(_maxStake >= _minStake, "Max stake must be >= min stake");
         require(_minDuration > 0 && _minDuration <= 365 days, "Min duration out of range");
+
+        __Ownable_init(initialOwner);
+        __ReentrancyGuard_init();
+        __UUPSUpgradeable_init();
+
         stakeToken = IERC20(_stakeToken);
         rewardToken = IERC20(_rewardToken);
         vault = IERC4626(_vault);
@@ -203,14 +210,15 @@ contract NdiStaking is Ownable, ReentrancyGuard {
         if (amount < minStake || amount > maxStake) revert StakeAmountInvalid();
         if (!(stakes[msg.sender].amount == 0 || stakes[msg.sender].withdrawn)) revert AlreadyStaked();
 
-        stakeToken.safeTransferFrom(msg.sender, address(this), amount);
-        stakeToken.forceApprove(address(vault), amount);
-        vault.deposit(amount, address(this));
-
+        // Record the stake before any external call (checks-effects-interactions)
         stakes[msg.sender] =
             StakeInfo({amount: amount, timestamp: block.timestamp, rewardsClaimed: 0, withdrawn: false});
 
         totalStaked += amount;
+
+        stakeToken.safeTransferFrom(msg.sender, address(this), amount);
+        stakeToken.forceApprove(address(vault), amount);
+        vault.deposit(amount, address(this));
 
         emit Staked(msg.sender, amount);
     }
@@ -235,10 +243,11 @@ contract NdiStaking is Ownable, ReentrancyGuard {
         uint256 reward = pendingRewards(msg.sender);
         if (reward == 0) revert NoRewards();
 
-        // Transfer reward tokens from contract to user
+        // Record the claim before the transfer (checks-effects-interactions)
+        s.rewardsClaimed += reward;
+
         rewardToken.safeTransfer(msg.sender, reward);
 
-        s.rewardsClaimed += reward;
         emit RewardClaimed(msg.sender, reward);
     }
 
@@ -321,10 +330,8 @@ contract NdiStaking is Ownable, ReentrancyGuard {
     /// @dev Only callable by the pending owner.
     function acceptOwner() external {
         require(msg.sender == pendingOwner, "Not pending owner");
-        address previousOwner = owner();
         pendingOwner = address(0);
         _transferOwnership(msg.sender);
-        emit OwnershipTransferred(previousOwner, msg.sender);
     }
 
     /// @notice Revokes a pending ownership proposal.
@@ -339,4 +346,11 @@ contract NdiStaking is Ownable, ReentrancyGuard {
         pendingOwner = address(0);
         super.renounceOwnership();
     }
+
+    /// @dev Restricts upgrades to the owner, which is expected to be a timelock or multisig in production.
+    function _authorizeUpgrade(address newImplementation) internal override onlyOwner {}
+
+    /// @dev Reserved slots so future versions can append state without colliding with derived contracts.
+    ///      Shrink this array by the number of slots each new variable uses (used + gap == 50).
+    uint256[39] private __gap;
 }

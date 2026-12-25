@@ -1,21 +1,22 @@
 // SPDX-License-Identifier: MIT
 pragma solidity ^0.8.20;
 
-import {ERC4626} from "@openzeppelin/contracts/token/ERC20/extensions/ERC4626.sol";
+import {ERC4626Upgradeable} from "@openzeppelin/contracts-upgradeable/token/ERC20/extensions/ERC4626Upgradeable.sol";
+import {OwnableUpgradeable} from "@openzeppelin/contracts-upgradeable/access/OwnableUpgradeable.sol";
+import {ReentrancyGuardUpgradeable} from "@openzeppelin/contracts-upgradeable/utils/ReentrancyGuardUpgradeable.sol";
+import {UUPSUpgradeable} from "@openzeppelin/contracts-upgradeable/proxy/utils/UUPSUpgradeable.sol";
 import {IERC20} from "@openzeppelin/contracts/token/ERC20/IERC20.sol";
 import {SafeERC20} from "@openzeppelin/contracts/token/ERC20/utils/SafeERC20.sol";
-import {Math} from "@openzeppelin/contracts/utils/math/Math.sol";
-import {ERC20} from "@openzeppelin/contracts/token/ERC20/ERC20.sol";
-import {Ownable} from "@openzeppelin/contracts/access/Ownable.sol";
 
 /// @title NdiFiVault
 /// @notice ERC-4626 vault that holds protocol liquidity and funds Ndi-Fi loans.
 /// @dev Deposits are capped by `stakingCap` and can be paused by the owner.
-contract NdiFiVault is ERC4626, Ownable {
+///      Deployed behind an ERC-1967 proxy; upgrades (UUPS) are restricted to the owner.
+contract NdiFiVault is ERC4626Upgradeable, OwnableUpgradeable, ReentrancyGuardUpgradeable, UUPSUpgradeable {
     using SafeERC20 for IERC20;
 
     /// @notice Maximum amount of underlying assets that may be deposited in the vault.
-    uint256 public stakingCap = 100_000 * 1e18; //100,000 Dai
+    uint256 public stakingCap;
 
     /// @notice Whether deposits, withdrawals, mints and redeems are currently paused.
     bool public maintenanceOngoing;
@@ -88,11 +89,6 @@ contract NdiFiVault is ERC4626, Ownable {
     /// @param newOwner Address proposed as the next owner.
     event OwnershipTransferStarted(address indexed previousOwner, address indexed newOwner);
 
-    /// @notice Emitted when ownership is transferred to a new owner.
-    /// @param previousOwner Address that previously owned the contract.
-    /// @param newOwner Address that now owns the contract.
-    event OwnershipTransferred(address indexed previousOwner, address indexed newOwner);
-
     modifier notUnderMaintenance() {
         if (maintenanceOngoing == true) revert UnderMaintenance();
         _;
@@ -103,19 +99,29 @@ contract NdiFiVault is ERC4626, Ownable {
         _;
     }
 
-    /// @dev Emitted once at deployment with the validated constructor parameters.
+    /// @dev Emitted once per proxy with the validated initializer parameters.
     event Initialized(address indexed asset, address indexed owner, uint256 stakingCap);
 
-    /// @notice Deploys the vault for a single underlying asset.
+    /// @dev Locks the implementation so that only proxies can be initialized.
+    /// @custom:oz-upgrades-unsafe-allow constructor
+    constructor() {
+        _disableInitializers();
+    }
+
+    /// @notice Initializes the vault proxy for a single underlying asset.
     /// @param DaiTokenAddress Address of the underlying ERC-20 asset.
     /// @param initialOwner Address receiving owner privileges.
-    constructor(address DaiTokenAddress, address initialOwner)
-        ERC4626(IERC20(DaiTokenAddress))
-        ERC20("NDITOKEN", "NDI")
-        Ownable(initialOwner)
-    {
+    function initialize(address DaiTokenAddress, address initialOwner) external initializer {
         if (DaiTokenAddress == address(0)) revert InvalidAddress();
         if (initialOwner == address(0)) revert InvalidAddress();
+
+        __ERC20_init("NDITOKEN", "NDI");
+        __ERC4626_init(IERC20(DaiTokenAddress));
+        __Ownable_init(initialOwner);
+        __ReentrancyGuard_init();
+        __UUPSUpgradeable_init();
+
+        stakingCap = 100_000 * 1e18; // 100,000 Dai
         emit Initialized(DaiTokenAddress, initialOwner, stakingCap);
     }
 
@@ -125,7 +131,13 @@ contract NdiFiVault is ERC4626, Ownable {
     /// @param amount Amount of underlying assets to deposit.
     /// @param receiver Address receiving the vault shares.
     /// @return Number of vault shares minted.
-    function deposit(uint256 amount, address receiver) public override notUnderMaintenance returns (uint256) {
+    function deposit(uint256 amount, address receiver)
+        public
+        override
+        nonReentrant
+        notUnderMaintenance
+        returns (uint256)
+    {
         if (amount <= 0) revert InvalidDepositAmount();
         if (receiver == address(0)) revert InvalidAddress();
 
@@ -147,6 +159,7 @@ contract NdiFiVault is ERC4626, Ownable {
     function withdraw(uint256 assets, address receiver, address _owner)
         public
         override
+        nonReentrant
         notUnderMaintenance
         returns (uint256)
     {
@@ -162,7 +175,13 @@ contract NdiFiVault is ERC4626, Ownable {
     /// @param shares Number of vault shares to mint.
     /// @param receiver Address receiving the vault shares.
     /// @return Amount of underlying assets deposited.
-    function mint(uint256 shares, address receiver) public override notUnderMaintenance returns (uint256) {
+    function mint(uint256 shares, address receiver)
+        public
+        override
+        nonReentrant
+        notUnderMaintenance
+        returns (uint256)
+    {
         if (receiver == address(0)) revert InvalidAddress();
         if (shares <= 0) revert InvalidDepositAmount();
 
@@ -180,6 +199,7 @@ contract NdiFiVault is ERC4626, Ownable {
     function redeem(uint256 shares, address receiver, address _owner)
         public
         override
+        nonReentrant
         notUnderMaintenance
         returns (uint256)
     {
@@ -196,7 +216,7 @@ contract NdiFiVault is ERC4626, Ownable {
     /// @dev Only callable by the owner; the proposal must be accepted via `acceptOwner`.
     /// @param newOwner Address proposed as the next owner.
     function proposeOwner(address newOwner) external onlyOwner {
-        if (newOwner == address(0)) revert invalidAddress();
+        if (newOwner == address(0)) revert InvalidAddress();
         pendingOwner = newOwner;
         emit OwnershipTransferStarted(owner(), newOwner);
     }
@@ -204,11 +224,9 @@ contract NdiFiVault is ERC4626, Ownable {
     /// @notice Accepts a pending ownership transfer.
     /// @dev Only callable by the pending owner.
     function acceptOwner() external {
-        if (msg.sender != pendingOwner) revert onlyOwnerAction();
-        address previousOwner = owner();
+        if (msg.sender != pendingOwner) revert OnlyOwnerAction();
         pendingOwner = address(0);
         _transferOwnership(msg.sender);
-        emit OwnershipTransferred(previousOwner, msg.sender);
     }
 
     /// @notice Revokes a pending ownership transfer proposal.
@@ -240,7 +258,7 @@ contract NdiFiVault is ERC4626, Ownable {
     /// @dev Only callable by the owner; emits `WithdrawSuccessful` when a balance exists.
     /// @param to Recipient used for the zero-address check.
     /// @param _initialOwner Address receiving the recovered assets.
-    function emergencyWithdraw(address to, address _initialOwner) public onlyOwner {
+    function emergencyWithdraw(address to, address _initialOwner) public onlyOwner nonReentrant {
         if (to == address(0) || _initialOwner == address(0)) revert InvalidAddress();
         IERC20 token = IERC20(asset());
         uint256 balance = token.balanceOf(address(this));
@@ -254,7 +272,7 @@ contract NdiFiVault is ERC4626, Ownable {
     /// @dev Only callable by the owner.
     /// @param from Address whose shares are redeemed.
     /// @param to Address receiving the redeemed assets.
-    function emergencyRedeem(address from, address to) public onlyOwner {
+    function emergencyRedeem(address from, address to) public onlyOwner nonReentrant {
         if (from == address(0) || to == address(0)) revert InvalidAddress();
         uint256 shares = super.balanceOf(from);
 
@@ -285,7 +303,12 @@ contract NdiFiVault is ERC4626, Ownable {
     /// @notice Withdraw lending tokens for loan distribution (only callable by authorized lending contract)
     /// @param _to Address to receive the tokens (borrower)
     /// @param _amount Amount of tokens to withdraw
-    function withdrawForLoan(address _to, uint256 _amount) external onlyAuthorizedLending notUnderMaintenance {
+    function withdrawForLoan(address _to, uint256 _amount)
+        external
+        nonReentrant
+        onlyAuthorizedLending
+        notUnderMaintenance
+    {
         if (_to == address(0)) revert InvalidAddress();
         if (_amount <= 0) revert InvalidAmount();
 
@@ -308,4 +331,11 @@ contract NdiFiVault is ERC4626, Ownable {
     function _deposit(address caller, address receiver, uint256 assets, uint256 shares) internal override {
         super._deposit(caller, receiver, assets, shares);
     }
+
+    /// @dev Restricts upgrades to the owner, which is expected to be a timelock or multisig in production.
+    function _authorizeUpgrade(address newImplementation) internal override onlyOwner {}
+
+    /// @dev Reserved slots so future versions can append state without colliding with derived contracts.
+    ///      Shrink this array by the number of slots each new variable uses (used + gap == 50).
+    uint256[47] private __gap;
 }

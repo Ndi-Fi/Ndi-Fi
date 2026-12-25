@@ -47,6 +47,7 @@ This document lists every event emitted by the Ndi-Fi contracts on both the Soli
 | `LoanLiquidated(address indexed borrower, address indexed liquidator, uint256 collateralSeized, uint256 debtRepaid)` | `borrower` – liquidated account; `liquidator` – caller; `collateralSeized` – USD-equivalent value seized; `debtRepaid` – lending tokens repaid | `liquidateLoan()` succeeds |
 | `OriginationFeeRateUpdated(uint256 oldRate, uint256 newRate)` | `oldRate` – previous fee in basis points; `newRate` – new fee in basis points | Owner calls `setOriginationFeeRate()` |
 | `ContractInitialized(uint256 collateralFactor, uint256 liquidationThreshold, uint256 originationFeeRate, uint256 penalty)` | The four initial risk parameters | Owner calls `initialize()` for the first time |
+| `InterestRateModelUpdated(uint256 baseRate, uint256 slope1, uint256 slope2, uint256 optimalUtilization, uint256 maxRate)` | The five rate model parameters, in basis points | Owner calls `setInterestRateModel()` |
 
 **Notes**
 - `collateralSeized` in `LoanLiquidated` is the _value_ (price-denominated), not the token amount.
