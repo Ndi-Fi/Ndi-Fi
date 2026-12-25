@@ -5,7 +5,9 @@
   },
   "Nav": {
     "label": "Principal",
-    "home": "Accueil"
+    "home": "Accueil",
+    "stats": "Statistiques",
+    "settings": "Paramètres"
   },
   "Home": {
     "title": "Bienvenue sur Ndi-Fi",
@@ -15,5 +17,103 @@
   "LanguageSwitcher": {
     "label": "Langue",
     "locale": "{locale, select, en {English} fr {Français} other {Inconnue}}"
+  },
+  "States": {
+    "errorTitle": "Une erreur est survenue",
+    "errorDescription": "Ces données n'ont pas pu être chargées. Vérifiez votre connexion et réessayez.",
+    "retry": "Réessayer",
+    "retrying": "Nouvelle tentative…"
+  },
+  "Toast": {
+    "region": "Notifications",
+    "dismiss": "Fermer : {title}",
+    "types": {
+      "info": "Information",
+      "success": "Succès",
+      "warning": "Avertissement",
+      "error": "Erreur"
+    }
+  },
+  "Tx": {
+    "pending": "{action} : confirmez dans votre portefeuille",
+    "confirming": "{action} : en attente de confirmation",
+    "success": "{action} : opération confirmée",
+    "rejected": "{action} : opération refusée dans le portefeuille",
+    "error": "{action} : échec",
+    "viewOnExplorer": "Voir sur l'explorateur",
+    "actions": {
+      "approve": "Approbation",
+      "deposit": "Dépôt",
+      "withdraw": "Retrait",
+      "addCollateral": "Ajout de garantie",
+      "borrow": "Emprunt"
+    }
+  },
+  "Stats": {
+    "metaTitle": "Statistiques du protocole | Ndi-Fi",
+    "title": "Statistiques du protocole",
+    "subtitle": "Valeur totale verrouillée, emprunts, stakes et taux actuels sur Ndi-Fi, lus depuis les contrats.",
+    "metrics": {
+      "tvl": "Valeur totale verrouillée",
+      "totalBorrowed": "Total emprunté",
+      "totalStaked": "Total staké",
+      "borrowApr": "APR d'emprunt",
+      "stakingApr": "APR de staking"
+    },
+    "unavailable": "Indisponible",
+    "partial": "Certains chiffres n'ont pas pu être lus et sont indiqués comme indisponibles.",
+    "updated": "Mis à jour le {time} UTC sur {network}",
+    "unavailableTitle": "Statistiques indisponibles",
+    "unavailableDescription": "Le réseau est injoignable. Les chiffres reviendront dès son rétablissement.",
+    "refreshFailedTitle": "Actualisation impossible",
+    "refreshFailedDescription": "Voici les derniers chiffres chargés.",
+    "emptyTitle": "Pas encore de statistiques",
+    "emptyDescription": "Aucun contrat Ndi-Fi n'est configuré sur {network}.",
+    "emptyAction": "Retour à l'accueil"
+  },
+  "Settings": {
+    "metaTitle": "Paramètres | Ndi-Fi",
+    "title": "Paramètres",
+    "subtitle": "Valeurs par défaut des transactions et préférences, enregistrées dans ce navigateur.",
+    "reset": "Rétablir les valeurs par défaut",
+    "resetDone": "Valeurs par défaut rétablies",
+    "autosave": "Les modifications valides sont enregistrées automatiquement.",
+    "slippage": {
+      "title": "Tolérance de slippage",
+      "help": "Les dépôts et retraits du coffre sont arrêtés avant la signature si le taux a baissé de plus que cette valeur depuis le devis.",
+      "custom": "Tolérance personnalisée (%)",
+      "invalid": "Saisissez une valeur de {min} à {max}, avec 2 décimales au plus. Valeur utilisée : {current} %.",
+      "high": "Tolérance élevée : vous pourriez recevoir nettement moins que prévu."
+    },
+    "gas": {
+      "title": "Frais de gas",
+      "help": "Appliqués à chaque transaction envoyée depuis cette application.",
+      "auto": "Automatique (choix du portefeuille)",
+      "custom": "Personnalisé",
+      "maxFee": "Frais maximum (gwei)",
+      "priorityFee": "Frais de priorité (gwei)",
+      "outOfBounds": "{field} : saisissez une valeur de {min} à {max}. Les derniers frais valides restent utilisés.",
+      "priorityAboveMax": "Les frais de priorité ne peuvent pas dépasser les frais maximum. Les derniers frais valides restent utilisés."
+    },
+    "preferences": {
+      "title": "Notifications",
+      "autoDismiss": "Fermer automatiquement les notifications (les erreurs restent affichées)"
+    }
+  },
+  "Vault": {
+    "loading": "Chargement des données du coffre",
+    "readError": "Les données du coffre n'ont pas pu être chargées",
+    "quoteError": "Le taux actuel n'a pas pu être chargé",
+    "minReceived": "Minimum reçu",
+    "emptyTitle": "Rien à retirer",
+    "emptyDescription": "Vous n'avez pas encore de parts dans ce coffre.",
+    "emptyAction": "Faire un dépôt"
+  },
+  "Borrow": {
+    "loading": "Chargement de votre position",
+    "readError": "Votre position n'a pas pu être chargée",
+    "emptyTitle": "Aucune garantie disponible",
+    "emptyDescription": "Aucun token n'est accepté en garantie pour le moment.",
+    "emptyAction": "Voir les statistiques du protocole"
   }
 }

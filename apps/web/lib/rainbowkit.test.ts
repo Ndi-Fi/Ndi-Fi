@@ -4,7 +4,7 @@
  * Issue #92 — Add RainbowKit wallet connector configuration
  */
 
-import { describe, it, expect, vi } from 'vitest';
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   SUPPORTED_CHAINS,
   isUnsupportedChain,

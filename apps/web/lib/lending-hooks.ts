@@ -8,7 +8,9 @@
 
 import { useReadContract, useWriteContract, useWaitForTransactionReceipt } from 'wagmi';
 import { parseUnits, formatUnits, type Address } from 'viem';
-import { CONTRACT_ABIS } from '../../web/config/contract-registry.js';
+import { useSettings } from '@/hooks/useSettings';
+import { gasOverrides } from './settings';
+import { CONTRACT_ABIS } from '../../../web/config/contract-registry.js';
 
 /** ERC-20 approve ABI (also used for collateral approval). */
 const ERC20_APPROVE_ABI = [
@@ -84,11 +86,20 @@ export interface UserAccountData {
 }
 
 /** Returns the user's collateral, debt, and health factor from NdiFiLending. */
-export function useUserAccountData({
-  lendingAddress,
-  user,
-}: UseUserAccountDataOptions): { data: UserAccountData | undefined; isLoading: boolean; error: Error | null } {
-  const { data: raw, isLoading, error } = useReadContract({
+export function useUserAccountData({ lendingAddress, user }: UseUserAccountDataOptions): {
+  data: UserAccountData | undefined;
+  isLoading: boolean;
+  isFetching: boolean;
+  error: Error | null;
+  refetch: () => void;
+} {
+  const {
+    data: raw,
+    isLoading,
+    isFetching,
+    error,
+    refetch: refetchRaw,
+  } = useReadContract({
     address: lendingAddress,
     abi: LENDING_ABI,
     functionName: 'getUserAccountData',
@@ -96,7 +107,9 @@ export function useUserAccountData({
     query: { enabled: Boolean(user) },
   });
 
-  if (!raw) return { data: undefined, isLoading, error: error ?? null };
+  const refetch = () => void refetchRaw();
+
+  if (!raw) return { data: undefined, isLoading, isFetching, error: error ?? null, refetch };
 
   const [totalCollateral, totalDebt, healthFactor] = raw as [bigint, bigint, bigint];
   const healthFactorNum = Number(formatUnits(healthFactor, HEALTH_FACTOR_DECIMALS));
@@ -110,7 +123,9 @@ export function useUserAccountData({
       isSafe: healthFactorNum >= MIN_SAFE_HEALTH_FACTOR,
     },
     isLoading,
+    isFetching,
     error: error ?? null,
+    refetch,
   };
 }
 
@@ -176,7 +191,9 @@ export interface BorrowResult {
   approveTxHash: `0x${string}` | undefined;
   addCollateralTxHash: `0x${string}` | undefined;
   borrowTxHash: `0x${string}` | undefined;
-  error: Error | null;
+  approvalError: Error | null;
+  addCollateralError: Error | null;
+  borrowError: Error | null;
 }
 
 /**
@@ -197,6 +214,7 @@ export function useBorrow({
   collateralDecimals = 18,
   borrowDecimals = 18,
 }: UseBorrowOptions): BorrowResult {
+  const { settings } = useSettings();
   const collateralEnabled = Boolean(
     borrower && collateralAmountStr && Number(collateralAmountStr) > 0,
   );
@@ -216,8 +234,7 @@ export function useBorrow({
     query: { enabled: Boolean(borrower) },
   });
 
-  const needsCollateralApproval =
-    allowance != null ? (allowance as bigint) < collateralWei : true;
+  const needsCollateralApproval = allowance != null ? (allowance as bigint) < collateralWei : true;
 
   // Approve collateral spend.
   const {
@@ -227,8 +244,11 @@ export function useBorrow({
     error: approveError,
   } = useWriteContract();
 
-  const { isLoading: isConfirmingApproval, isSuccess: isSuccessApproval } =
-    useWaitForTransactionReceipt({ hash: approveTxHash });
+  const {
+    isLoading: isConfirmingApproval,
+    isSuccess: isSuccessApproval,
+    error: approvalReceiptError,
+  } = useWaitForTransactionReceipt({ hash: approveTxHash });
 
   // Add collateral.
   const {
@@ -238,8 +258,11 @@ export function useBorrow({
     error: addCollateralError,
   } = useWriteContract();
 
-  const { isLoading: isConfirmingAddCollateral, isSuccess: isSuccessAddCollateral } =
-    useWaitForTransactionReceipt({ hash: addCollateralTxHash });
+  const {
+    isLoading: isConfirmingAddCollateral,
+    isSuccess: isSuccessAddCollateral,
+    error: addCollateralReceiptError,
+  } = useWaitForTransactionReceipt({ hash: addCollateralTxHash });
 
   // Borrow.
   const {
@@ -249,8 +272,11 @@ export function useBorrow({
     error: borrowError,
   } = useWriteContract();
 
-  const { isLoading: isConfirmingBorrow, isSuccess: isSuccessBorrow } =
-    useWaitForTransactionReceipt({ hash: borrowTxHash });
+  const {
+    isLoading: isConfirmingBorrow,
+    isSuccess: isSuccessBorrow,
+    error: borrowReceiptError,
+  } = useWaitForTransactionReceipt({ hash: borrowTxHash });
 
   const approveCollateral = () => {
     if (!borrower || collateralWei === 0n) return;
@@ -259,6 +285,7 @@ export function useBorrow({
       abi: ERC20_APPROVE_ABI,
       functionName: 'approve',
       args: [lendingAddress, collateralWei],
+      ...gasOverrides(settings),
     });
   };
 
@@ -269,6 +296,7 @@ export function useBorrow({
       abi: LENDING_ABI,
       functionName: 'addCollateral',
       args: [collateralAddress, collateralWei, borrower],
+      ...gasOverrides(settings),
     });
   };
 
@@ -279,10 +307,9 @@ export function useBorrow({
       abi: LENDING_ABI,
       functionName: 'borrow',
       args: [collateralAddress, borrowWei, borrower],
+      ...gasOverrides(settings),
     });
   };
-
-  const error = approveError ?? addCollateralError ?? borrowError ?? null;
 
   return {
     approveCollateral,
@@ -301,7 +328,9 @@ export function useBorrow({
     approveTxHash,
     addCollateralTxHash,
     borrowTxHash,
-    error,
+    approvalError: approveError ?? approvalReceiptError ?? null,
+    addCollateralError: addCollateralError ?? addCollateralReceiptError ?? null,
+    borrowError: borrowError ?? borrowReceiptError ?? null,
   };
 }
 
@@ -318,8 +347,7 @@ export function translateLendingError(err: Error | null): string | null {
     return 'Your address is not approved to borrow from this pool.';
   if (msg.includes('user rejected') || msg.includes('User rejected'))
     return 'Transaction rejected in wallet.';
-  if (msg.includes('insufficient funds'))
-    return 'Insufficient ETH balance for gas.';
+  if (msg.includes('insufficient funds')) return 'Insufficient ETH balance for gas.';
 
   return 'Transaction failed. Check the console for details.';
 }

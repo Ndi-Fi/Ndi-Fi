@@ -3,8 +3,10 @@ import { notFound } from 'next/navigation';
 import { NextIntlClientProvider } from 'next-intl';
 import { getMessages, getTranslations, setRequestLocale } from 'next-intl/server';
 import type { ReactNode } from 'react';
+import { ToastProvider } from '@/components/ui/Toast';
 import { isLocale, routing } from '@/i18n/routing';
 import { Providers } from '@/lib/wagmi';
+import '../globals.css';
 
 interface LocaleLayoutProps {
   children: ReactNode;
@@ -31,7 +33,9 @@ export default async function LocaleLayout({ children, params: { locale } }: Loc
     <html lang={locale}>
       <body>
         <NextIntlClientProvider messages={messages}>
-          <Providers>{children}</Providers>
+          <Providers>
+            <ToastProvider>{children}</ToastProvider>
+          </Providers>
         </NextIntlClientProvider>
       </body>
     </html>
