@@ -5,7 +5,9 @@
   },
   "Nav": {
     "label": "Main",
-    "home": "Home"
+    "home": "Home",
+    "stats": "Stats",
+    "settings": "Settings"
   },
   "Home": {
     "title": "Welcome to Ndi-Fi",
@@ -15,5 +17,103 @@
   "LanguageSwitcher": {
     "label": "Language",
     "locale": "{locale, select, en {English} fr {Français} other {Unknown}}"
+  },
+  "States": {
+    "errorTitle": "Something went wrong",
+    "errorDescription": "This data could not be loaded. Check your connection and try again.",
+    "retry": "Try again",
+    "retrying": "Retrying…"
+  },
+  "Toast": {
+    "region": "Notifications",
+    "dismiss": "Dismiss: {title}",
+    "types": {
+      "info": "Info",
+      "success": "Success",
+      "warning": "Warning",
+      "error": "Error"
+    }
+  },
+  "Tx": {
+    "pending": "{action}: confirm in your wallet",
+    "confirming": "{action}: waiting for confirmation",
+    "success": "{action}: confirmed",
+    "rejected": "{action}: rejected in wallet",
+    "error": "{action}: failed",
+    "viewOnExplorer": "View on explorer",
+    "actions": {
+      "approve": "Approval",
+      "deposit": "Deposit",
+      "withdraw": "Withdrawal",
+      "addCollateral": "Add collateral",
+      "borrow": "Borrow"
+    }
+  },
+  "Stats": {
+    "metaTitle": "Protocol stats | Ndi-Fi",
+    "title": "Protocol stats",
+    "subtitle": "Total value locked, borrows, stakes and current rates on Ndi-Fi, read from the contracts.",
+    "metrics": {
+      "tvl": "Total value locked",
+      "totalBorrowed": "Total borrowed",
+      "totalStaked": "Total staked",
+      "borrowApr": "Borrow APR",
+      "stakingApr": "Staking APR"
+    },
+    "unavailable": "Unavailable",
+    "partial": "Some figures could not be read and are shown as unavailable.",
+    "updated": "Updated {time} UTC on {network}",
+    "unavailableTitle": "Stats are unavailable",
+    "unavailableDescription": "The network could not be reached. The figures will return when it recovers.",
+    "refreshFailedTitle": "Could not refresh",
+    "refreshFailedDescription": "These are the last figures loaded.",
+    "emptyTitle": "No stats yet",
+    "emptyDescription": "Ndi-Fi has no contracts configured on {network}.",
+    "emptyAction": "Back to home"
+  },
+  "Settings": {
+    "metaTitle": "Settings | Ndi-Fi",
+    "title": "Settings",
+    "subtitle": "Transaction defaults and preferences, stored in this browser.",
+    "reset": "Reset to defaults",
+    "resetDone": "Settings reset to defaults",
+    "autosave": "Valid changes are saved automatically.",
+    "slippage": {
+      "title": "Slippage tolerance",
+      "help": "Vault deposits and withdrawals are stopped before signing if the rate has dropped by more than this since it was quoted.",
+      "custom": "Custom tolerance (%)",
+      "invalid": "Enter {min} to {max}, with up to 2 decimals. Still using {current}%.",
+      "high": "High tolerance: you may receive noticeably less than quoted."
+    },
+    "gas": {
+      "title": "Gas fees",
+      "help": "Applied to every transaction you send from this app.",
+      "auto": "Automatic (wallet decides)",
+      "custom": "Custom",
+      "maxFee": "Max fee (gwei)",
+      "priorityFee": "Priority fee (gwei)",
+      "outOfBounds": "{field}: enter {min} to {max}. The last valid fees are still in use.",
+      "priorityAboveMax": "The priority fee cannot exceed the max fee. The last valid fees are still in use."
+    },
+    "preferences": {
+      "title": "Notifications",
+      "autoDismiss": "Close notifications automatically (errors always stay open)"
+    }
+  },
+  "Vault": {
+    "loading": "Loading vault data",
+    "readError": "Vault data could not be loaded",
+    "quoteError": "The current rate could not be loaded",
+    "minReceived": "Minimum received",
+    "emptyTitle": "Nothing to withdraw",
+    "emptyDescription": "You have no shares in this vault yet.",
+    "emptyAction": "Make a deposit"
+  },
+  "Borrow": {
+    "loading": "Loading your position",
+    "readError": "Your position could not be loaded",
+    "emptyTitle": "No collateral available",
+    "emptyDescription": "No token is accepted as collateral right now.",
+    "emptyAction": "View protocol stats"
   }
 }

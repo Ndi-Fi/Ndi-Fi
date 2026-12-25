@@ -150,6 +150,44 @@ useRefetchOnBlock({ addresses: [lendingAddress] });
 
 ---
 
+## Loading, error and empty states
+
+Every view that reads async data renders all three, from `components/ui/`:
+
+- `SkeletonCards` / `SkeletonTable` while the first read is in flight.
+- `ErrorState` with `onRetry` when a read fails. Wrap the view in
+  `ErrorBoundary` for render errors and queries that use `throwOnError`.
+- `EmptyState` with a primary action when there is nothing to show.
+
+## Notifications
+
+`useToast().showToast({ type, title, description, action, duration })` shows an
+`info`, `success`, `warning` or `error` toast. Errors stay open until dismissed.
+Reuse an `id` to update a toast in place. For transactions use `useTxToast`,
+which follows one from signature to receipt.
+
+## Settings and slippage
+
+`/settings` stores slippage, gas and notification preferences in localStorage
+(`lib/settings.ts`); read them with `useSettings`. Spread
+`gasOverrides(settings)` into every `writeContract` call.
+
+`NdiFiVault` has no minimum-output argument, so slippage cannot be enforced
+on-chain. `useSlippageGuard` re-reads the quote right before the wallet opens
+and refuses to send if it fell below the minimum shown. A rate change after
+signing is not covered.
+
+## Protocol stats
+
+`/stats` is server-rendered and regenerated at most once a minute; the browser
+then refreshes from `/api/stats` every minute. Each metric is read separately
+(`lib/stats.ts`), so a failing contract shows as unavailable without hiding the
+rest. TVL is the vault's asset balance, which already includes staked tokens;
+it excludes loaned-out funds and lending collateral. Set `NEXT_PUBLIC_CHAIN_ID`
+and that network's RPC URL and contract addresses (see the root `.env.example`).
+
+---
+
 ## Formatting
 
 Use `lib/format.ts` for every amount shown to users:

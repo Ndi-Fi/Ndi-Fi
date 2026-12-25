@@ -13,6 +13,7 @@
 'use client';
 
 import { useState, useCallback, type ChangeEvent } from 'react';
+import { useTranslations } from 'next-intl';
 import { useAccount } from 'wagmi';
 import { formatUnits, type Address } from 'viem';
 import {
@@ -22,6 +23,12 @@ import {
   MIN_SAFE_HEALTH_FACTOR,
   translateLendingError,
 } from '../lib/lending-hooks';
+import { useTxToast } from '@/hooks/useTxToast';
+import { Link } from '@/i18n/routing';
+import { EmptyState, primaryActionClass } from './ui/EmptyState';
+import { ErrorBoundary } from './ui/ErrorBoundary';
+import { ErrorState } from './ui/ErrorState';
+import { SkeletonCards } from './ui/Skeleton';
 
 export interface CollateralOption {
   address: Address;
@@ -51,22 +58,55 @@ function healthFactorClass(hf: number): string {
   return 'text-red-600 dark:text-red-400';
 }
 
-export function BorrowScreen({
+export function BorrowScreen(props: BorrowScreenProps) {
+  const t = useTranslations('Borrow');
+  if (props.collateralOptions.length === 0) {
+    return (
+      <EmptyState
+        title={t('emptyTitle')}
+        description={t('emptyDescription')}
+        action={
+          <Link href="/stats" className={primaryActionClass}>
+            {t('emptyAction')}
+          </Link>
+        }
+      />
+    );
+  }
+  return (
+    <ErrorBoundary>
+      <BorrowPanel {...props} />
+    </ErrorBoundary>
+  );
+}
+
+function BorrowPanel({
   lendingAddress,
   collateralOptions,
   borrowAssetSymbol = 'Asset',
   borrowDecimals = 18,
 }: BorrowScreenProps) {
+  const t = useTranslations('Borrow');
+  const tx = useTranslations('Tx.actions');
   const { address } = useAccount();
   const [selectedCollateralIdx, setSelectedCollateralIdx] = useState(0);
   const [collateralAmount, setCollateralAmount] = useState('');
   const [borrowAmount, setBorrowAmount] = useState('');
-  const [validationErrors, setValidationErrors] = useState<{ collateral?: string; borrow?: string }>({});
+  const [validationErrors, setValidationErrors] = useState<{
+    collateral?: string;
+    borrow?: string;
+  }>({});
 
   const selectedCollateral = collateralOptions[selectedCollateralIdx];
 
   // Current on-chain account data for existing positions
-  const { data: accountData } = useUserAccountData({
+  const {
+    data: accountData,
+    isLoading: isLoadingAccount,
+    isFetching: isFetchingAccount,
+    error: accountError,
+    refetch: refetchAccount,
+  } = useUserAccountData({
     lendingAddress,
     user: address,
   });
@@ -74,7 +114,8 @@ export function BorrowScreen({
   // Borrow flow hook
   const borrowHook = useBorrow({
     lendingAddress,
-    collateralAddress: selectedCollateral?.address ?? ('0x0000000000000000000000000000000000000000' as Address),
+    collateralAddress:
+      selectedCollateral?.address ?? ('0x0000000000000000000000000000000000000000' as Address),
     borrower: address,
     collateralAmountStr: collateralAmount,
     borrowAmountStr: borrowAmount,
@@ -87,11 +128,7 @@ export function BorrowScreen({
   // an oracle price feed. Here we surface the existing health factor.
   const healthFactorNum = accountData?.healthFactorNum;
   const healthFactorFormatted =
-    healthFactorNum != null
-      ? healthFactorNum > 100
-        ? '∞'
-        : healthFactorNum.toFixed(2)
-      : '—';
+    healthFactorNum != null ? (healthFactorNum > 100 ? '∞' : healthFactorNum.toFixed(2)) : '—';
 
   const liquidationPrice = computeLiquidationPrice({
     collateralUsd: accountData?.totalCollateral,
@@ -109,7 +146,33 @@ export function BorrowScreen({
     borrowHook.isPendingBorrow ||
     borrowHook.isConfirmingBorrow;
 
-  const error = translateLendingError(borrowHook.error);
+  useTxToast({
+    action: tx('approve'),
+    hash: borrowHook.approveTxHash,
+    isPending: borrowHook.isPendingApproval,
+    isConfirming: borrowHook.isConfirmingApproval,
+    isSuccess: borrowHook.isSuccessApproval,
+    error: borrowHook.approvalError,
+    describeError: translateLendingError,
+  });
+  useTxToast({
+    action: tx('addCollateral'),
+    hash: borrowHook.addCollateralTxHash,
+    isPending: borrowHook.isPendingAddCollateral,
+    isConfirming: borrowHook.isConfirmingAddCollateral,
+    isSuccess: borrowHook.isSuccessAddCollateral,
+    error: borrowHook.addCollateralError,
+    describeError: translateLendingError,
+  });
+  useTxToast({
+    action: tx('borrow'),
+    hash: borrowHook.borrowTxHash,
+    isPending: borrowHook.isPendingBorrow,
+    isConfirming: borrowHook.isConfirmingBorrow,
+    isSuccess: borrowHook.isSuccessBorrow,
+    error: borrowHook.borrowError,
+    describeError: translateLendingError,
+  });
 
   const handleSubmit = useCallback(() => {
     const errors: typeof validationErrors = {};
@@ -144,11 +207,7 @@ export function BorrowScreen({
     return 'Borrow';
   };
 
-  const isDisabled =
-    isPending ||
-    !address ||
-    isBelowSafeThreshold ||
-    !selectedCollateral;
+  const isDisabled = isPending || !address || isBelowSafeThreshold || !selectedCollateral;
 
   return (
     <div className="max-w-md mx-auto rounded-2xl border border-gray-200 bg-white p-6 shadow-sm dark:border-gray-700 dark:bg-gray-900">
@@ -195,7 +254,9 @@ export function BorrowScreen({
           className="w-full rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500 dark:border-gray-600 dark:bg-gray-800 dark:text-white"
         />
         {validationErrors.collateral && (
-          <p role="alert" className="mt-1 text-xs text-red-500">{validationErrors.collateral}</p>
+          <p role="alert" className="mt-1 text-xs text-red-500">
+            {validationErrors.collateral}
+          </p>
         )}
       </div>
 
@@ -218,69 +279,82 @@ export function BorrowScreen({
           className="w-full rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500 dark:border-gray-600 dark:bg-gray-800 dark:text-white"
         />
         {validationErrors.borrow && (
-          <p role="alert" className="mt-1 text-xs text-red-500">{validationErrors.borrow}</p>
+          <p role="alert" className="mt-1 text-xs text-red-500">
+            {validationErrors.borrow}
+          </p>
         )}
       </div>
 
       {/* Position stats */}
-      <div className="mb-5 grid grid-cols-2 gap-3 text-sm">
-        <div className="rounded-lg bg-gray-50 px-3 py-2 dark:bg-gray-800">
-          <p className="text-xs text-gray-500 dark:text-gray-400">Health Factor</p>
-          <p className={`mt-0.5 text-sm font-semibold ${
-            healthFactorNum != null ? healthFactorClass(healthFactorNum) : 'text-gray-900 dark:text-white'
-          }`}>
-            {healthFactorFormatted}
-          </p>
+      {accountError ? (
+        <div className="mb-5">
+          <ErrorState
+            title={t('readError')}
+            onRetry={refetchAccount}
+            isRetrying={isFetchingAccount}
+          />
         </div>
-        <div className="rounded-lg bg-gray-50 px-3 py-2 dark:bg-gray-800">
-          <p className="text-xs text-gray-500 dark:text-gray-400">Liq. Price</p>
-          <p className="mt-0.5 text-sm font-medium text-gray-900 dark:text-white">
-            {liquidationPrice != null ? `$${liquidationPrice.toFixed(4)}` : '—'}
-          </p>
+      ) : isLoadingAccount ? (
+        <div className="mb-5">
+          <SkeletonCards label={t('loading')} count={4} />
         </div>
-        {accountData && (
-          <>
-            <div className="rounded-lg bg-gray-50 px-3 py-2 dark:bg-gray-800">
-              <p className="text-xs text-gray-500 dark:text-gray-400">Total Collateral</p>
-              <p className="mt-0.5 text-sm font-medium text-gray-900 dark:text-white">
-                ${formatUnits(accountData.totalCollateral, 18)}
-              </p>
-            </div>
-            <div className="rounded-lg bg-gray-50 px-3 py-2 dark:bg-gray-800">
-              <p className="text-xs text-gray-500 dark:text-gray-400">Total Debt</p>
-              <p className="mt-0.5 text-sm font-medium text-gray-900 dark:text-white">
-                ${formatUnits(accountData.totalDebt, 18)}
-              </p>
-            </div>
-          </>
-        )}
-      </div>
+      ) : (
+        <div className="mb-5 grid grid-cols-2 gap-3 text-sm">
+          <div className="rounded-lg bg-gray-50 px-3 py-2 dark:bg-gray-800">
+            <p className="text-xs text-gray-500 dark:text-gray-400">Health Factor</p>
+            <p
+              className={`mt-0.5 text-sm font-semibold ${
+                healthFactorNum != null
+                  ? healthFactorClass(healthFactorNum)
+                  : 'text-gray-900 dark:text-white'
+              }`}
+            >
+              {healthFactorFormatted}
+            </p>
+          </div>
+          <div className="rounded-lg bg-gray-50 px-3 py-2 dark:bg-gray-800">
+            <p className="text-xs text-gray-500 dark:text-gray-400">Liq. Price</p>
+            <p className="mt-0.5 text-sm font-medium text-gray-900 dark:text-white">
+              {liquidationPrice != null ? `$${liquidationPrice.toFixed(4)}` : '—'}
+            </p>
+          </div>
+          {accountData && (
+            <>
+              <div className="rounded-lg bg-gray-50 px-3 py-2 dark:bg-gray-800">
+                <p className="text-xs text-gray-500 dark:text-gray-400">Total Collateral</p>
+                <p className="mt-0.5 text-sm font-medium text-gray-900 dark:text-white">
+                  ${formatUnits(accountData.totalCollateral, 18)}
+                </p>
+              </div>
+              <div className="rounded-lg bg-gray-50 px-3 py-2 dark:bg-gray-800">
+                <p className="text-xs text-gray-500 dark:text-gray-400">Total Debt</p>
+                <p className="mt-0.5 text-sm font-medium text-gray-900 dark:text-white">
+                  ${formatUnits(accountData.totalDebt, 18)}
+                </p>
+              </div>
+            </>
+          )}
+        </div>
+      )}
 
       {/* Unsafe health factor warning */}
       {isBelowSafeThreshold && (
-        <p role="alert" className="mb-4 rounded-lg bg-red-50 px-3 py-2 text-sm text-red-600 dark:bg-red-900/30 dark:text-red-400">
+        <p
+          role="alert"
+          className="mb-4 rounded-lg bg-red-50 px-3 py-2 text-sm text-red-600 dark:bg-red-900/30 dark:text-red-400"
+        >
           Health factor ({healthFactorFormatted}) is below the safe threshold of{' '}
           {MIN_SAFE_HEALTH_FACTOR}. Increase collateral before borrowing.
         </p>
       )}
 
-      {/* Transaction error */}
-      {error && (
-        <p role="alert" className="mb-4 rounded-lg bg-red-50 px-3 py-2 text-sm text-red-600 dark:bg-red-900/30 dark:text-red-400">
-          {error}
-        </p>
-      )}
-
-      {/* Success */}
-      {borrowHook.isSuccessBorrow && (
-        <p role="status" className="mb-4 rounded-lg bg-green-50 px-3 py-2 text-sm text-green-700 dark:bg-green-900/30 dark:text-green-400">
-          Borrow confirmed!
-        </p>
-      )}
-
       {/* Step indicator */}
       <div className="mb-4 flex gap-2 text-xs text-gray-500 dark:text-gray-400">
-        <StepDot step={1} label="Approve" done={borrowHook.isSuccessApproval || !borrowHook.needsCollateralApproval} />
+        <StepDot
+          step={1}
+          label="Approve"
+          done={borrowHook.isSuccessApproval || !borrowHook.needsCollateralApproval}
+        />
         <span className="mt-1">→</span>
         <StepDot step={2} label="Collateral" done={borrowHook.isSuccessAddCollateral} />
         <span className="mt-1">→</span>

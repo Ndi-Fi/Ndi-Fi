@@ -124,7 +124,7 @@ export function RainbowKitProviders({
   return (
     <WagmiProvider config={rainbowKitWagmiConfig}>
       <QueryClientProvider client={client}>
-        <RainbowKitProvider theme={theme} chains={SUPPORTED_CHAINS}>
+        <RainbowKitProvider theme={theme}>
           {children}
         </RainbowKitProvider>
       </QueryClientProvider>

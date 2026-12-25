@@ -8,7 +8,10 @@
 
 import { useReadContract, useWriteContract, useWaitForTransactionReceipt } from 'wagmi';
 import { parseUnits, formatUnits, type Address } from 'viem';
-import { CONTRACT_ABIS } from '../../web/config/contract-registry.js';
+import { useSettings } from '@/hooks/useSettings';
+import { useSlippageGuard } from '@/hooks/useSlippageGuard';
+import { gasOverrides } from './settings';
+import { CONTRACT_ABIS } from '../../../web/config/contract-registry.js';
 
 /** Minimal ERC-20 ABI for token approval. */
 const ERC20_ABI = [
@@ -139,8 +142,6 @@ export interface UseVaultDepositOptions {
   /** Human-readable deposit amount (e.g. "100.5"). */
   amountStr: string;
   assetDecimals?: number;
-  /** Maximum slippage in basis points (default 50 = 0.5%). */
-  slippageBps?: number;
 }
 
 export interface VaultDepositResult {
@@ -155,7 +156,13 @@ export interface VaultDepositResult {
   isSuccessDeposit: boolean;
   approveTxHash: `0x${string}` | undefined;
   depositTxHash: `0x${string}` | undefined;
-  error: Error | null;
+  approvalError: Error | null;
+  /** Failed write or receipt, or a deposit stopped by the slippage check. */
+  depositError: Error | null;
+  /** Fewest shares accepted at the current slippage tolerance. */
+  minReceived: bigint | undefined;
+  isLoadingQuote: boolean;
+  quoteError: Error | null;
 }
 
 /**
@@ -167,10 +174,16 @@ export function useVaultDeposit({
   receiver,
   amountStr,
   assetDecimals = 18,
-  slippageBps = 50,
 }: UseVaultDepositOptions): VaultDepositResult {
   const enabled = Boolean(receiver && amountStr && Number(amountStr) > 0);
   const amountWei = enabled ? parseUnits(amountStr, assetDecimals) : 0n;
+  const { settings } = useSettings();
+  const slippage = useSlippageGuard({
+    vaultAddress,
+    preview: 'previewDeposit',
+    amount: amountWei,
+    slippageBps: settings.slippageBps,
+  });
 
   // Current allowance
   const { data: allowance } = useReadContract({
@@ -191,8 +204,11 @@ export function useVaultDeposit({
     error: approveError,
   } = useWriteContract();
 
-  const { isLoading: isConfirmingApproval, isSuccess: isSuccessApproval } =
-    useWaitForTransactionReceipt({ hash: approveTxHash });
+  const {
+    isLoading: isConfirmingApproval,
+    isSuccess: isSuccessApproval,
+    error: approvalReceiptError,
+  } = useWaitForTransactionReceipt({ hash: approveTxHash });
 
   // Deposit write
   const {
@@ -202,8 +218,11 @@ export function useVaultDeposit({
     error: depositError,
   } = useWriteContract();
 
-  const { isLoading: isConfirmingDeposit, isSuccess: isSuccessDeposit } =
-    useWaitForTransactionReceipt({ hash: depositTxHash });
+  const {
+    isLoading: isConfirmingDeposit,
+    isSuccess: isSuccessDeposit,
+    error: depositReceiptError,
+  } = useWaitForTransactionReceipt({ hash: depositTxHash });
 
   const approve = () => {
     if (!receiver || amountWei === 0n) return;
@@ -212,17 +231,21 @@ export function useVaultDeposit({
       abi: ERC20_ABI,
       functionName: 'approve',
       args: [vaultAddress, amountWei],
+      ...gasOverrides(settings),
     });
   };
 
   const deposit = () => {
     if (!receiver || amountWei === 0n) return;
-    writeDeposit({
-      address: vaultAddress,
-      abi: VAULT_ABI,
-      functionName: 'deposit',
-      args: [amountWei, receiver],
-    });
+    void slippage.guard(() =>
+      writeDeposit({
+        address: vaultAddress,
+        abi: VAULT_ABI,
+        functionName: 'deposit',
+        args: [amountWei, receiver],
+        ...gasOverrides(settings),
+      }),
+    );
   };
 
   return {
@@ -230,14 +253,18 @@ export function useVaultDeposit({
     deposit,
     needsApproval,
     isPendingApproval,
-    isPendingDeposit,
+    isPendingDeposit: isPendingDeposit || slippage.isChecking,
     isConfirmingApproval,
     isConfirmingDeposit,
     isSuccessApproval,
     isSuccessDeposit,
     approveTxHash,
     depositTxHash,
-    error: approveError ?? depositError ?? null,
+    approvalError: approveError ?? approvalReceiptError ?? null,
+    depositError: slippage.error ?? depositError ?? depositReceiptError ?? null,
+    minReceived: slippage.minReceived,
+    isLoadingQuote: slippage.isLoadingQuote,
+    quoteError: slippage.quoteError,
   };
 }
 
@@ -256,7 +283,12 @@ export interface VaultRedeemResult {
   isConfirming: boolean;
   isSuccess: boolean;
   txHash: `0x${string}` | undefined;
+  /** Failed write or receipt, or a redeem stopped by the slippage check. */
   error: Error | null;
+  /** Fewest assets accepted at the current slippage tolerance. */
+  minReceived: bigint | undefined;
+  isLoadingQuote: boolean;
+  quoteError: Error | null;
 }
 
 /** Encapsulates the redeem flow for NdiFiVault. */
@@ -269,25 +301,44 @@ export function useVaultRedeem({
 }: UseVaultRedeemOptions): VaultRedeemResult {
   const enabled = Boolean(owner && receiver && sharesStr && Number(sharesStr) > 0);
   const sharesWei = enabled ? parseUnits(sharesStr, shareDecimals) : 0n;
+  const { settings } = useSettings();
+  const slippage = useSlippageGuard({
+    vaultAddress,
+    preview: 'previewRedeem',
+    amount: sharesWei,
+    slippageBps: settings.slippageBps,
+  });
+
+  const { writeContract, data: txHash, isPending, error } = useWriteContract();
 
   const {
-    writeContract,
-    data: txHash,
-    isPending,
-    error,
-  } = useWriteContract();
-
-  const { isLoading: isConfirming, isSuccess } = useWaitForTransactionReceipt({ hash: txHash });
+    isLoading: isConfirming,
+    isSuccess,
+    error: receiptError,
+  } = useWaitForTransactionReceipt({ hash: txHash });
 
   const redeem = () => {
     if (!owner || !receiver || sharesWei === 0n) return;
-    writeContract({
-      address: vaultAddress,
-      abi: VAULT_ABI,
-      functionName: 'redeem',
-      args: [sharesWei, receiver, owner],
-    });
+    void slippage.guard(() =>
+      writeContract({
+        address: vaultAddress,
+        abi: VAULT_ABI,
+        functionName: 'redeem',
+        args: [sharesWei, receiver, owner],
+        ...gasOverrides(settings),
+      }),
+    );
   };
 
-  return { redeem, isPending, isConfirming, isSuccess, txHash, error: error ?? null };
+  return {
+    redeem,
+    isPending: isPending || slippage.isChecking,
+    isConfirming,
+    isSuccess,
+    txHash,
+    error: slippage.error ?? error ?? receiptError ?? null,
+    minReceived: slippage.minReceived,
+    isLoadingQuote: slippage.isLoadingQuote,
+    quoteError: slippage.quoteError,
+  };
 }
